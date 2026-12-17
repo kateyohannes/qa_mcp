@@ -1,11 +1,14 @@
 """YAML validation for scenarios and service maps."""
 
+import re
 from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
 from qa_mcp.config.models import Scenario, ServiceMap
+
+_SECRET_REF = re.compile(r"^(env|file|vault):")
 
 ValidationResult = dict[str, Any]
 
@@ -67,8 +70,11 @@ def validate_service_map_text(yaml_text: str) -> ValidationResult:
     except ValidationError as exc:
         return {"ok": False, "errors": _errors(exc)}
 
-    known = set(service_map.services)
+    known = set(service_map.services) | set(service_map.libraries)
     errors: list[dict[str, str]] = []
+    published = set(service_map.external_topics)
+    for entry in service_map.services.values():
+        published.update(entry.publishes)
     for service, entry in service_map.services.items():
         for dep in entry.depends_on:
             if dep not in known:
@@ -78,8 +84,25 @@ def validate_service_map_text(yaml_text: str) -> ValidationResult:
                         "msg": f"unknown service {dep!r}",
                     }
                 )
+        for topic in entry.consumes:
+            if topic not in published:
+                errors.append(
+                    {
+                        "path": f"services.{service}.consumes",
+                        "msg": f"topic {topic!r} is not published or marked external",
+                    }
+                )
+        for alias, ref in entry.secrets.items():
+            if _SECRET_REF.match(ref) is None:
+                errors.append(
+                    {
+                        "path": f"services.{service}.secrets.{alias}",
+                        "msg": "secret values must be env:, file:, or vault: references",
+                    }
+                )
+    errors.extend(_overlap_errors(service_map))
     for index, flow in enumerate(service_map.flows):
-        for name in _flow_service_names(flow, known):
+        for name in _flow_service_names(flow, set(service_map.services)):
             errors.append(
                 {
                     "path": f"flows.{index}",
@@ -89,3 +112,38 @@ def validate_service_map_text(yaml_text: str) -> ValidationResult:
     if errors:
         return {"ok": False, "errors": errors}
     return {"ok": True}
+
+
+def _overlap_errors(service_map: ServiceMap) -> list[dict[str, str]]:
+    named = [(name, entry.paths) for name, entry in service_map.services.items()]
+    errors: list[dict[str, str]] = []
+    for index, (left, paths) in enumerate(named):
+        for right, other in named[index + 1 :]:
+            for path in paths:
+                for candidate in other:
+                    if _paths_overlap(path, candidate):
+                        errors.append(
+                            {
+                                "path": f"services.{left}.paths",
+                                "msg": f"path {path!r} overlaps {right} path {candidate!r}",
+                            }
+                        )
+    return errors
+
+
+def _paths_overlap(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    a = _path_stem(left)
+    b = _path_stem(right)
+    if not a or not b:
+        return False
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def _path_stem(path: str) -> str:
+    text = path.replace("\\", "/").rstrip("/")
+    for suffix in ("/**", "/*"):
+        if text.endswith(suffix):
+            text = text[: -len(suffix)]
+    return text.rstrip("/")

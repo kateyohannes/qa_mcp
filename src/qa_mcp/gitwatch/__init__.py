@@ -1,1 +1,1 @@
-"""Git diff classification. Implemented in Phase 6."""
+"""Git diff classification and the human-approved service map patch flow."""

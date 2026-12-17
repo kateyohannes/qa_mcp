@@ -38,6 +38,7 @@ class Environment(Strict):
     secrets: dict[str, str] = Field(default_factory=dict)
     allow_load: bool = False
     is_production: bool = False
+    strict_drift: bool = False
     concurrency_per_service: dict[str, int] = Field(default_factory=dict)
 
 
@@ -54,6 +55,7 @@ class KafkaExpect(Strict):
     consumed_by: str | None = None
     within: str = "5s"
     match: dict[str, object] = Field(default_factory=dict)
+    schema_: bool = Field(default=False, alias="schema")
 
 
 class RedisExpect(Strict):
@@ -107,6 +109,7 @@ class ServiceEntry(Strict):
     last_analyzed_sha: str | None = None
     depends_on: list[str] = Field(default_factory=list)
     openapi: str | None = None
+    asyncapi: str | None = None
     container: str | None = None
     db: dict[str, object] = Field(default_factory=dict)
     publishes: list[str] = Field(default_factory=list)
@@ -115,6 +118,20 @@ class ServiceEntry(Strict):
     secrets: dict[str, str] = Field(default_factory=dict)
 
 
+class RepoRef(Strict):
+    url: str
+    local_path: str
+
+
+class LibraryEntry(Strict):
+    repo: str | None = None
+    paths: list[str] = Field(default_factory=list)
+
+
 class ServiceMap(Strict):
+    schema_version: int = 1
+    repos: dict[str, RepoRef] = Field(default_factory=dict)
     services: dict[str, ServiceEntry]
+    libraries: dict[str, LibraryEntry] = Field(default_factory=dict)
+    external_topics: list[str] = Field(default_factory=list)
     flows: list[str] = Field(default_factory=list)

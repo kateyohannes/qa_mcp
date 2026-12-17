@@ -45,6 +45,7 @@ class Engine:
         paths = expand_suite(spec, suite_path)
         environment = load_environment(env_name)
         self._refuse_production(spec, environment)
+        warnings = await self._drift_warnings(env_name, environment)
         if self.runner is execute_scenario:
             for service, base in environment.base_urls.items():
                 load_openapi(service, f"{base.rstrip('/')}/openapi.json")
@@ -64,7 +65,9 @@ class Engine:
         self._drives[run_id] = asyncio.create_task(
             self._drive(run_id, spec, environment, queue), name=f"run-{run_id}"
         )
-        return {"run_id": run_id, "scenarios": len(paths)}
+        if warnings:
+            await self.store.update_totals(run_id, warnings=warnings)
+        return {"run_id": run_id, "scenarios": len(paths), "warnings": warnings}
 
     async def start_load(self, load_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
         await self._ensure()
@@ -376,6 +379,28 @@ class Engine:
         if not self._ready:
             await self.store.init()
             self._ready = True
+
+    async def _drift_warnings(self, env_name: str, environment: Environment) -> list[str]:
+        if self.runner is not execute_scenario:
+            return []
+        from qa_mcp.gitwatch.drift import check_drift
+
+        try:
+            drift = await check_drift(env_name)
+        except Exception as exc:
+            warnings = [f"drift check failed: {exc}"]
+        else:
+            found = drift.get("mismatches")
+            warnings = []
+            if isinstance(found, list):
+                for item in found:
+                    if isinstance(item, dict):
+                        warnings.append(
+                            f"{item.get('kind')} {item.get('name')}: {item.get('detail')}"
+                        )
+        if environment.strict_drift and warnings:
+            raise RuntimeError("drift: " + "; ".join(warnings[:5]))
+        return warnings[:20]
 
     @staticmethod
     def _refuse_production(spec: SuiteSpec, environment: Environment) -> None:

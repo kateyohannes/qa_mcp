@@ -1018,12 +1018,33 @@ wheels = [
 ]
 
 [[package]]
+name = "jsonpatch"
+version = "1.49"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jsonpointer" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/39/ae/1d5af7d1a2ba1a9be989cada1bcf7789f5ddb7689899861c57518964e474/jsonpatch-1.49.tar.gz", hash = "sha256:6cda5c2a85f8be92056a05122e57aedfe5e7580ff9e0c62624071cd5f45465cb", size = 86579, upload-time = "2026-12-14T11:36:33.238Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/14/f4/e1567e67ab060b173bb751753d0571e02f4ca3af44dcbd5fd5f1fb0df7d9/jsonpatch-1.49-py3-none-any.whl", hash = "sha256:2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1", size = 27388, upload-time = "2026-12-14T11:36:31.97Z" },
+]
+
+[[package]]
 name = "jsonpath-ng"
 version = "1.18.0"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/ad/cc/b4243831f3198f07f20a31342a78a21f8160d740b44886b63c0e8d55395c/jsonpath_ng-1.18.0.tar.gz", hash = "sha256:ea3d8ccfa32f16061d78faaae4a159078817a11be64ddd46481f4ff36d2b5be4", size = 124374, upload-time = "2026-12-14T18:28:54.284Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d6/77/626489efc6c6773bea612b93f9b8b4e817789c47251ec43a140948bb44f5/jsonpath_ng-1.18.0-py3-none-any.whl", hash = "sha256:9ac6c390bb4119d82504c047d430fb8785cb135458e5a1c2874a4246fa900f6a", size = 85212, upload-time = "2026-12-14T18:28:53.037Z" },
+]
+
+[[package]]
+name = "jsonpointer"
+version = "3.12"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/cb/2c3112a061a718d93866c2555dad1e9d53865e4703d0f3be550d252b277b/jsonpointer-3.12.tar.gz", hash = "sha256:7a3dcc11b64053eaa9c549e85e413f8d40a075215f793a331bed9182a14251ae", size = 23217, upload-time = "2026-11-11T09:34:22.894Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/72/07/3c953fceee478798f6bdf7b39e0da0793f437e8b5f9e9e1360fba32fb25c/jsonpointer-3.12-py3-none-any.whl", hash = "sha256:89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19", size = 10562, upload-time = "2026-11-11T09:34:21.711Z" },
 ]
 
 [[package]]
@@ -2464,6 +2485,7 @@ dependencies = [
     { name = "httpx" },
     { name = "hvac" },
     { name = "jinja2" },
+    { name = "jsonpatch" },
     { name = "jsonpath-ng" },
     { name = "jsonref" },
     { name = "jsonschema" },
@@ -2473,6 +2495,7 @@ dependencies = [
     { name = "nats-py" },
     { name = "openapi-spec-validator" },
     { name = "oracledb" },
+    { name = "pathspec" },
     { name = "prance" },
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg2-binary" },
@@ -2505,6 +2528,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "hvac", specifier = ">=2.4.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
+    { name = "jsonpatch", specifier = ">=1.49" },
     { name = "jsonpath-ng", specifier = ">=1.18.0" },
     { name = "jsonref", specifier = ">=1.1.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
@@ -2514,6 +2538,7 @@ requires-dist = [
     { name = "nats-py", specifier = ">=2.17.0" },
     { name = "openapi-spec-validator", specifier = ">=0.9.0" },
     { name = "oracledb", specifier = ">=26.2.0" },
+    { name = "pathspec", specifier = ">=1.1.1" },
     { name = "prance", specifier = ">=26.7.19.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "psycopg2-binary", specifier = ">=2.9.13" },

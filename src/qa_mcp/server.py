@@ -20,7 +20,16 @@ from qa_mcp.analysis.evidence import (
 from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Scenario, Step
 from qa_mcp.config.validate import validate_scenario_text, validate_service_map_text
+from qa_mcp.discovery.introspect import describe_schema as read_schema
+from qa_mcp.discovery.introspect import list_containers as read_containers
+from qa_mcp.discovery.introspect import list_topics as read_topics
+from qa_mcp.discovery.introspect import list_vault_paths as read_vault_paths
+from qa_mcp.discovery.scan import scan_repo as read_repo
 from qa_mcp.engine.runs import get_engine
+from qa_mcp.gitwatch.drift import check_drift as read_drift
+from qa_mcp.gitwatch.patch import apply_map_patch as commit_map_patch
+from qa_mcp.gitwatch.patch import propose_map_patch as store_map_patch
+from qa_mcp.gitwatch.review import get_changes_for_review as read_changes
 from qa_mcp.infra.docker import docker_health as read_docker_health
 from qa_mcp.infra.docker import docker_logs as read_docker_logs
 from qa_mcp.paths import project_root
@@ -30,6 +39,7 @@ from qa_mcp.secrets.guard import guarded
 from qa_mcp.secrets.logging import configure_logging
 from qa_mcp.secrets.redact import REDACTOR
 from qa_mcp.secrets.resolver import SecretResolver
+from qa_mcp.spec.asyncapi import load_asyncapi as load_asyncapi_spec
 from qa_mcp.spec.openapi import SPECS
 from qa_mcp.spec.openapi import describe_endpoint as describe_endpoint_spec
 from qa_mcp.spec.openapi import list_endpoints as list_endpoints_spec
@@ -255,6 +265,84 @@ async def set_baseline(run_id: str) -> dict[str, Any]:
 def compare_runs(run_a: str, run_b: str) -> dict[str, Any]:
     """Per-step p95 deltas for two perf runs."""
     return compare_saved(run_a, run_b)
+
+
+@mcp.tool()
+@guarded
+async def list_containers(env: str) -> dict[str, Any]:
+    """List containers: name, image, status, and health. Capped."""
+    return await read_containers(env)
+
+
+@mcp.tool()
+@guarded
+async def list_topics(env: str, prefix: str | None = None) -> dict[str, Any]:
+    """List Kafka topics with partition counts and consumer groups. Capped."""
+    return await read_topics(env, prefix)
+
+
+@mcp.tool()
+@guarded
+async def describe_schema(env: str, source: str, table: str | None = None) -> dict[str, Any]:
+    """Describe tables and columns for a postgres or mongo connection. Capped."""
+    return await read_schema(env, source, table)
+
+
+@mcp.tool()
+@guarded
+def list_vault_paths(env: str, prefix: str) -> dict[str, Any]:
+    """List Vault path names under a prefix. Values are never read."""
+    return read_vault_paths(env, prefix)
+
+
+@mcp.tool()
+@guarded
+def scan_repo(repo: str, path_glob: str | None = None) -> dict[str, Any]:
+    """Return a depth-limited file tree and wiring snippets. Capped at 200 hits."""
+    return read_repo(repo, path_glob)
+
+
+@mcp.tool()
+@guarded
+def load_asyncapi(service: str, source: str) -> dict[str, Any]:
+    """Load AsyncAPI channels and suggest publishes and consumes. Registers payload schemas."""
+    return load_asyncapi_spec(service, source)
+
+
+@mcp.tool()
+@guarded
+def get_changes_for_review(
+    service: str = "all", map_path: str = "examples/service-map.yaml"
+) -> dict[str, Any]:
+    """Return classified changes since each service's last_analyzed_sha. Hunks are capped."""
+    return read_changes(service, map_path)
+
+
+@mcp.tool()
+@guarded
+def propose_map_patch(
+    service: str,
+    json_patch: str,
+    rationale: str,
+    map_path: str = "examples/service-map.yaml",
+    sha: str = "",
+) -> dict[str, Any]:
+    """Validate a JSON Patch against the service map and store it. Does not apply it."""
+    return store_map_patch(service, json_patch, rationale, map_path, sha)
+
+
+@mcp.tool()
+@guarded
+def apply_map_patch(patch_id: str, approved_by: str = "", confirm: bool = False) -> dict[str, Any]:
+    """Apply a stored map patch after a person sets confirm=true, then commit the map."""
+    return commit_map_patch(patch_id, approved_by, confirm)
+
+
+@mcp.tool()
+@guarded
+async def check_drift(env: str, map_path: str | None = None) -> dict[str, Any]:
+    """Report containers, topics, and tables on the map that are missing in the environment."""
+    return await read_drift(env, map_path)
 
 
 @mcp.prompt()

@@ -1,4 +1,5 @@
 # yaml-language-server: $schema=../schemas/service-map.json
+schema_version: 1
 services:
   order-svc:
     repo: git@example.com/order-svc.git

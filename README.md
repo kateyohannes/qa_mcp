@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: Phase 5 (load and performance) is in the tree.** The same purchase scenario drives a short k6 profile. A run records latency percentiles, compares them with a saved baseline, and names the container that is saturated. Phase 4 grouping and Phase 3 watchers stay in place.
+> **Status: Phase 6 (discovery and gitwatch) is in the tree.** A git diff is classified into skip, auto-handle, or AI review. Map patches are stored until a person confirms them, and a drift check runs before each suite. Phase 5 load tests stay in place.
 > Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
 
 ## Core idea

@@ -180,6 +180,11 @@ def _kafka(
     matched = [
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
     ]
+    if expect.schema_:
+        label += " schema"
+        from qa_mcp.spec.asyncapi import payload_matches
+
+        matched = [event for event in matched if payload_matches(expect.topic, event.after)]
     met = False
     if matched:
         met = all(_message_consumed(event, offsets) for event in matched)

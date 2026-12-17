@@ -1,0 +1,5 @@
+kafka: ['@KafkaListener\(', 'topics\s*=', 'producer\.send\(', 'kafkaTemplate\.send\(', 'new ProducerRecord']
+redis: ['redisTemplate\.', 'opsForValue\(', '\.set\(\s*"', 'jedis\.']
+http: ['@(Get|Post|Put|Delete)Mapping', 'RestTemplate', 'WebClient', 'FeignClient']
+db: ['@Table\(', '@Entity', 'CREATE TABLE', 'jdbcTemplate']
+env: ['System\.getenv\(', '\$\{[A-Z_]+\}', 'os\.environ', 'process\.env\.']

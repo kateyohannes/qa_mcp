@@ -41,6 +41,10 @@
           "title": "Depends On",
           "type": "array"
         },
+        "asyncapi": {
+          "anyOf": [{ "type": "string" }, { "type": "null" }],
+          "default": null
+        },
         "openapi": {
           "anyOf": [
             {
@@ -105,6 +109,10 @@
   },
   "additionalProperties": false,
   "properties": {
+    "schema_version": { "type": "integer", "default": 1 },
+    "repos": { "type": "object" },
+    "libraries": { "type": "object" },
+    "external_topics": { "type": "array", "items": { "type": "string" } },
     "services": {
       "additionalProperties": {
         "$ref": "#/$defs/ServiceEntry"

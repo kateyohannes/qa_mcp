@@ -51,6 +51,10 @@ Demo services propagate `traceparent` but do not export OTLP spans, so a Jaeger 
 
 k6 on this machine is **2.2.0**. `--summary-export` writes metric stats flat on the metric object (`med`, `p(95)`), not under a `values` key. A threshold boolean of `true` means the threshold was crossed. Tagged series such as `http_req_duration{step:buy}` are emitted only when some threshold names that tag, and `p(95)` is present only when `K6_SUMMARY_TREND_STATS` includes it. `k6 run --out json=` writes plain JSON; the runner gzips that file after the process exits. The load files point at `examples/scenarios/ticket_purchase.yaml`. Integration uses `load/purchase_smoke.yaml` (constant VUs, 8s). `load/purchase_ramp.yaml` is the 1m/3m/1m profile and is only inspected, not executed. `aiodocker` `stats(stream=False)` returns a list of one sample. Docker `update --cpus` shows up as `HostConfig.NanoCpus`; saturation is cores used divided by that quota. Consumer lag uses the service name as the Kafka group (`payment-svc` on `order.created`). A p95 rise under 10ms is treated as percentile noise, so the 15% rule does not flag a fast step that moved by a couple of milliseconds.
 
+## 2026-12-17: Phase 6
+
+`jsonpatch` 1.49 applies the map patch. `pathspec` still accepts `gitwildmatch`, but that name is deprecated, so the classifier uses the `gitignore` style. `git fetch` is best-effort and a repo with no remote does not fail the diff. AsyncAPI 2 `publish` means the service publishes that channel. Container drift matches the map's container field with the same substring match as the Docker log reader (`order-svc` finds `testbed-order-svc-1`). Vault checks list path names only. On the fixture repo, five of the six classification commits are skip or auto-handle; only the Kafka topic rename needs AI review.
+
 ### Known assumptions (not errors, just open decisions)
 - Language is Python (recommended, still unchecked in the 07 open decisions)
 - Queue: Redis Streams in Phase 7 (NATS is the alternative)

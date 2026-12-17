@@ -15,6 +15,7 @@ dependencies = [
     "httpx>=0.29.0",
     "hvac>=2.4.0",
     "jinja2>=3.1.6",
+    "jsonpatch>=1.49",
     "jsonpath-ng>=1.18.0",
     "jsonref>=1.1.0",
     "jsonschema>=4.26.0",
@@ -24,6 +25,7 @@ dependencies = [
     "nats-py>=2.17.0",
     "openapi-spec-validator>=0.9.0",
     "oracledb>=26.2.0",
+    "pathspec>=1.1.1",
     "prance>=26.7.19.0",
     "psycopg2-binary>=2.9.13",
     "psycopg[binary]>=3.3.10",
@@ -63,7 +65,7 @@ files = ["src", "scripts"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["hvac", "jsonref", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "psycopg2", "psycopg2.*", "oracledb"]
+module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb"]
 ignore_missing_imports = true
 
 [dependency-groups]
