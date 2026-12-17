@@ -1,0 +1,81 @@
+# Phase 8 — Extensions (ongoing)
+
+These modules are independent. Each follows the same pattern: **build → test against the test bed
+with a known defect → confirm in Claude**. Do them in whatever order the real systems need.
+
+---
+
+## 8.1 — Schemathesis (property-based API tests)
+
+**Build**
+1. `uv add schemathesis`
+2. `run_schemathesis(service, env, max_examples=50, checks="all")` runs Schemathesis against the loaded
+   OpenAPI spec with auth from secret references, as an async job like other runs.
+3. Convert its failures into the standard `Failure` model (kind `fuzz`) so grouping and analysis work.
+4. Save reproducible cases (the curl command, redacted) in the evidence.
+
+**Test:** add a demo bug, `BUG_500_ON_NEGATIVE_QTY=1` (qty < 0 → 500). Schemathesis must find it.
+**Confirm:** "fuzz order-svc on local" → Claude reports the 500 with the input that caused it.
+
+## 8.2 — Contract tests
+
+**Build**
+- **HTTP:** compare the OpenAPI spec of consumer expectations against the provider's (e.g. `oasdiff breaking old.yaml new.yaml`)
+  in the Phase 6 auto_openapi handler → breaking changes become a `contract` failure group.
+- **Events:** AsyncAPI / schema registry compatibility (`BACKWARD` mode). The check runs on AsyncAPI changes found by gitwatch.
+- Optional: Pact for consumer-driven contracts between key services.
+
+**Test:** a fixture commit that removes a required field from `order.created` → flagged as breaking for payment-svc.
+**Confirm:** a breaking-change commit makes `check_contracts` fail with the consumer named.
+
+## 8.3 — Failure injection (resilience)
+
+**Build**
+- `inject_failure(env, container, action, duration)` with action ∈ `stop | pause | restart | network_delay`
+  (`network_delay` uses a `tc netem` sidecar or Toxiproxy).
+- Scenario-level hook:
+  ```yaml
+  chaos: { at_step: buy, container: payment-svc, action: stop, duration: 20s }
+  expect_after_recovery:
+    kafka: [{ topic: order.created, consumed_by: payment-svc, within: 60s }]
+    db: [{ source: pg_main, table: payments, op: INSERT }]
+  ```
+- **Approval-gated**, refused on production, and the container is **always restored** in a finally block (+ a watchdog).
+
+**Test:** stop payment-svc during purchase. After it restarts, the messages are consumed and payments written.
+Then with `BUG_DLQ=1` → recovery fails and the DLQ check catches it.
+**Confirm:** Claude explains the resilience result (recovered in Xs / lost messages).
+
+## 8.4 — Security checks from OpenAPI
+
+**Build** `run_security_checks(service, env)`:
+- **Missing auth:** call each secured endpoint with no or invalid tokens → expect 401/403
+- **IDOR:** user A creates a resource, and user B tries to GET, PUT or DELETE it → expect 403/404
+- **Mass assignment:** send extra fields such as `role`, `is_admin`, `price` → check they aren't saved
+- **Verbose errors:** stack traces or SQL in 4xx/5xx bodies
+- Needs 2 test users in the environment's secret refs. Results go in a `security` failure kind.
+- Could share the OpenAPI loader with the secops project.
+
+**Test:** demo bug `BUG_IDOR=1` (GET /orders/{id} doesn't check the owner) → detected.
+**Confirm:** Claude reports the IDOR with the endpoint and the two-user reproduction.
+
+## 8.5 — More watchers
+
+- **MySQL / MariaDB:** binlog (row format) via `mysql-replication`, or through Debezium (preferred: one CDC path)
+- **RabbitMQ**, if a service needs it: queue depth + consumer acks via the management API
+- Each new watcher must implement the `Watcher` interface and add rows to the bug-matrix test
+
+## 8.6 — Notifications (optional)
+
+When a run finishes: post the summary + report link to Slack, Telegram or email from the CLI/engine.
+The AI analysis link is added once it's written.
+
+---
+
+## Confirm for every extension
+
+- [ ] It has a known-defect test in the test bed that it catches
+- [ ] Its output uses the standard `Failure` / evidence model (so grouping and analysis work unchanged)
+- [ ] Added to the redaction leak test
+- [ ] Guarded on production where it changes state
+- [ ] Docs updated (this file + the tool catalog in `09-build-plan.md`)

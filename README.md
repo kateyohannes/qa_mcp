@@ -1,0 +1,46 @@
+# qa-mcp
+
+An MCP server that does Quality Assurance across a multi-service system. It connects to
+databases, message brokers, caches, containers and secret stores. It reads OpenAPI specs,
+runs API, functional, load and performance tests, and gives the results to an AI agent
+for analysis.
+
+> **Status: design complete and audited. Ready to start Phase 0.**
+> Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
+
+## Core idea
+
+The work is split into three phases, and the AI is **not** in the execution loop:
+
+```
+ ① DISCOVER (AI)            ② EXECUTE (MCP only)          ③ ANALYZE (AI)
+ read code, specs,    →     run scenarios, watchers,  →   read results, find
+ compose, env refs          load tests, collect data       root causes, report
+        │                          ▲                              │
+        └── writes service map ────┘                              │
+            (reviewed by human)        ◄── re-run / new tests ────┘
+```
+
+- **AI**: works out how services are wired, writes the service map (with credential
+  *references* only), analyzes test results, finds issues and writes the report.
+- **MCP**: runs every test deterministically and handles watchers, load tests and
+  evidence collection. Jenkins can trigger the same runs without any AI.
+- **Git**: detects code changes. The AI only reviews the subset of changes that needs
+  interpretation.
+
+## Docs
+
+| # | Document | Contents |
+|---|---|---|
+| 01 | [Requirements](docs/01-requirements.md) | Required capabilities and expected results |
+| 02 | [Architecture](docs/02-architecture.md) | Components, arm → act → collect → assert, scenario format |
+| 03 | [Capabilities](docs/03-capabilities.md) | How each integration (DB, Kafka/NATS, Redis, Docker, Vault, OpenAPI) is built |
+| 04 | [Language & performance](docs/04-language-and-performance.md) | Python vs Go, scaling to 1000+ scenarios, worker model |
+| 05 | [AI role](docs/05-ai-role.md) | Discover / Execute / Analyze split, service map, MCP tools by phase |
+| 06 | [Change detection with git](docs/06-change-detection-git-diff.md) | git diff → rules → AI review only where needed |
+| 07 | [Roadmap & risks](docs/07-roadmap-and-risks.md) | Build order, pitfalls, open decisions |
+| 08 | [Suggestions](docs/08-suggestions.md) | Design review: tracing, AsyncAPI, test data, baselines, failure testing, MVP scope |
+| 09 | [Build plan](docs/09-build-plan.md) | Overview of phases 0–8: stack, repo layout, tasks, acceptance checks |
+| — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
+| — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
+| — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |
