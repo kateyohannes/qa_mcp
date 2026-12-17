@@ -69,6 +69,38 @@ services:
     command: ["-js", "-m", "8222"]
     ports: ["4222:4222", "8222:8222"]
 
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: qa-mysql-Local-7731
+      MYSQL_DATABASE: shop
+    command:
+      [
+        "--server-id=1",
+        "--log-bin=binlog",
+        "--binlog-format=ROW",
+        "--binlog-row-image=FULL",
+        "--binlog-row-metadata=FULL",
+      ]
+    ports: ["3306:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pqa-mysql-Local-7731"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    environment:
+      ORACLE_PASSWORD: qa-oracle-Local-7731
+    ports: ["1521:1521"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 40s
+
   redis:
     image: redis:7
     command: ["redis-server", "--notify-keyspace-events", "KEA"]

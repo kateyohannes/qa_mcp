@@ -1,4 +1,4 @@
-"""Job queue. In-process now; Redis or NATS can implement the same methods later."""
+"""Job queue. The default is Redis Streams; QA_MCP_QUEUE=memory keeps the in-process queue."""
 
 import asyncio
 from dataclasses import dataclass
@@ -17,9 +17,13 @@ class Job:
 class JobQueue(Protocol):
     async def put(self, job: Job) -> None: ...
 
-    async def get(self) -> Job: ...
+    async def get(self, consumer: str | None = None) -> Job: ...
 
     async def ack(self, job: Job) -> None: ...
+
+    async def join(self) -> None: ...
+
+    async def close(self) -> None: ...
 
 
 class InProcessQueue:
@@ -29,7 +33,8 @@ class InProcessQueue:
     async def put(self, job: Job) -> None:
         await self._queue.put(job)
 
-    async def get(self) -> Job:
+    async def get(self, consumer: str | None = None) -> Job:
+        del consumer
         return await self._queue.get()
 
     async def ack(self, job: Job) -> None:
@@ -38,3 +43,21 @@ class InProcessQueue:
 
     async def join(self) -> None:
         await self._queue.join()
+
+    async def close(self) -> None:
+        return None
+
+
+def queue_for(run_id: str) -> JobQueue:
+    """Redis Streams unless QA_MCP_QUEUE=memory."""
+    import os
+
+    if os.environ.get("QA_MCP_QUEUE", "redis") == "memory":
+        return InProcessQueue()
+    from qa_mcp.engine.redis_queue import RedisQueue
+
+    return RedisQueue(
+        stream=f"qa:jobs:{run_id}",
+        consumer=f"engine-{run_id[:8]}",
+        block_ms=200,
+    )

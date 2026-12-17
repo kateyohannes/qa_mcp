@@ -37,6 +37,7 @@ from qa_mcp.gitwatch.patch import propose_map_patch as store_map_patch
 from qa_mcp.gitwatch.review import get_changes_for_review as read_changes
 from qa_mcp.infra.docker import docker_health as read_docker_health
 from qa_mcp.infra.docker import docker_logs as read_docker_logs
+from qa_mcp.infra.docker import docker_stats as read_docker_stats
 from qa_mcp.paths import project_root
 from qa_mcp.perf.runner import compare_saved, read_perf
 from qa_mcp.runner.scenario import execute_scenario
@@ -410,6 +411,15 @@ async def arm_watchers(env: str, spec: str) -> dict[str, Any]:
             elif connection.kind == "postgres":
                 postgres = await hub.open_postgres(str(name), environment, resolver)
                 armed.append((postgres, await postgres.arm(names)))
+            elif connection.kind == "mysql":
+                mysql = await hub.open_mysql(str(name), environment, resolver)
+                armed.append((mysql, await mysql.arm(names)))
+            elif connection.kind == "oracle":
+                oracle = await hub.open_oracle(str(name), environment, resolver)
+                armed.append((oracle, await oracle.arm(names)))
+            elif connection.kind == "nats":
+                nats_watcher = await hub.open_nats(environment, resolver)
+                armed.append((nats_watcher, await nats_watcher.arm(names)))
             else:
                 raise ValueError(f"connection {name} kind {connection.kind} cannot be armed")
         except Exception as exc:
@@ -457,6 +467,13 @@ async def docker_logs(
 async def docker_health(container: str) -> dict[str, str]:
     """Return a container's Docker health status."""
     return await read_docker_health(container)
+
+
+@mcp.tool()
+@guarded
+async def docker_stats(container: str) -> dict[str, object]:
+    """CPU and memory for one container, from two Docker stat samples."""
+    return await read_docker_stats(container)
 
 
 @mcp.tool()

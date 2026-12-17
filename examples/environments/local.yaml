@@ -20,6 +20,17 @@ connections:
   redis_main:
     kind: redis
     url: redis://localhost:6379/0
+  mysql_main:
+    kind: mysql
+    url: mysql://root:qa-mysql-Local-7731@127.0.0.1:3306/shop
+    read_only: false
+  oracle_main:
+    kind: oracle
+    url: oracle://system:qa-oracle-Local-7731@127.0.0.1:1521/FREEPDB1
+    read_only: false
+  nats_main:
+    kind: nats
+    url: nats://127.0.0.1:4222
   docker_local:
     kind: docker
     url: unix:///var/run/docker.sock

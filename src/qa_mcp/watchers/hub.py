@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from qa_mcp.config.models import Connection, Environment
@@ -10,6 +11,9 @@ from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.base import Cursor
 from qa_mcp.watchers.kafka import KafkaWatcher
 from qa_mcp.watchers.mongo import MongoWatcher
+from qa_mcp.watchers.mysql import MysqlBinlogWatcher
+from qa_mcp.watchers.nats import NatsWatcher
+from qa_mcp.watchers.oracle import OracleWatcher
 from qa_mcp.watchers.postgres import PostgresWatcher
 from qa_mcp.watchers.redis import RedisWatcher
 
@@ -22,6 +26,9 @@ class Hub:
         self.mongo: dict[str, MongoWatcher] = {}
         self.kafka: dict[str, KafkaWatcher] = {}
         self.redis: dict[str, RedisWatcher] = {}
+        self.mysql: dict[str, MysqlBinlogWatcher] = {}
+        self.oracle: dict[str, OracleWatcher] = {}
+        self.nats: dict[str, NatsWatcher] = {}
         self._open = asyncio.Lock()
 
     async def open_postgres(
@@ -62,9 +69,7 @@ class Hub:
             self.mongo[name] = watcher
         return watcher
 
-    async def open_kafka(
-        self, environment: Environment, resolver: SecretResolver
-    ) -> KafkaWatcher:
+    async def open_kafka(self, environment: Environment, resolver: SecretResolver) -> KafkaWatcher:
         async with self._open:
             return await self._open_kafka(environment, resolver)
 
@@ -78,9 +83,7 @@ class Hub:
             self.kafka[name] = watcher
         return watcher
 
-    async def open_redis(
-        self, environment: Environment, resolver: SecretResolver
-    ) -> RedisWatcher:
+    async def open_redis(self, environment: Environment, resolver: SecretResolver) -> RedisWatcher:
         async with self._open:
             return await self._open_redis(environment, resolver)
 
@@ -92,15 +95,49 @@ class Hub:
             self.redis[name] = watcher
         return watcher
 
+    async def open_mysql(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> MysqlBinlogWatcher:
+        async with self._open:
+            watcher = self.mysql.get(name)
+            if watcher is None:
+                connection = _connection(environment, name)
+                watcher = MysqlBinlogWatcher(name, reveal(connection.url, environment, resolver))
+                self.mysql[name] = watcher
+            return watcher
+
+    async def open_oracle(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> OracleWatcher:
+        async with self._open:
+            watcher = self.oracle.get(name)
+            if watcher is None:
+                connection = _connection(environment, name)
+                watcher = OracleWatcher(name, reveal(connection.url, environment, resolver))
+                self.oracle[name] = watcher
+            return watcher
+
+    async def open_nats(self, environment: Environment, resolver: SecretResolver) -> NatsWatcher:
+        async with self._open:
+            name, connection = _one(environment, "nats")
+            watcher = self.nats.get(name)
+            if watcher is None:
+                watcher = NatsWatcher(name, reveal(connection.url, environment, resolver))
+                self.nats[name] = watcher
+            return watcher
+
     def cursors(self) -> list[Cursor]:
         return []
 
     async def close(self) -> None:
-        opened: list[PostgresWatcher | MongoWatcher | KafkaWatcher | RedisWatcher] = [
+        opened: list[Any] = [
             *self.postgres.values(),
             *self.mongo.values(),
             *self.kafka.values(),
             *self.redis.values(),
+            *self.mysql.values(),
+            *self.oracle.values(),
+            *self.nats.values(),
         ]
         for watcher in opened:
             await watcher.close()
@@ -108,6 +145,9 @@ class Hub:
         self.mongo.clear()
         self.kafka.clear()
         self.redis.clear()
+        self.mysql.clear()
+        self.oracle.clear()
+        self.nats.clear()
 
 
 def reveal(url: str, environment: Environment, resolver: SecretResolver) -> str:

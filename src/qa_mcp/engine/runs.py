@@ -15,7 +15,7 @@ from typing import Any
 from qa_mcp.analysis.evidence import publish_run
 from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Environment, Scenario
-from qa_mcp.engine.queue import InProcessQueue, Job
+from qa_mcp.engine.queue import Job, JobQueue, queue_for
 from qa_mcp.engine.suite import SuiteSpec, expand_suite, load_suite, parse_duration
 from qa_mcp.paths import project_root
 from qa_mcp.reports.render import summary_markdown, write_reports
@@ -36,7 +36,7 @@ class Engine:
         self._cancel: set[str] = set()
         self._tasks: dict[str, set[asyncio.Task[Any]]] = defaultdict(set)
         self._drives: dict[str, asyncio.Task[None]] = {}
-        self._queues: dict[str, InProcessQueue] = {}
+        self._queues: dict[str, JobQueue] = {}
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._ready = False
 
@@ -62,7 +62,7 @@ class Engine:
             triggered_by=triggered_by,
             git_sha=_git_sha(),
         )
-        queue = InProcessQueue()
+        queue = queue_for(run_id)
         for index, path in enumerate(paths):
             await queue.put(Job(run_id=run_id, scenario_path=str(path), index=index))
         self._queues[run_id] = queue
@@ -200,7 +200,7 @@ class Engine:
         run_id: str,
         spec: SuiteSpec,
         environment: Environment,
-        queue: InProcessQueue,
+        queue: JobQueue,
     ) -> None:
         await self.store.set_status(run_id, "running")
         workers = [
@@ -217,6 +217,7 @@ class Engine:
             for worker in workers:
                 worker.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
+            await queue.close()
         run = await self.store.get_run(run_id)
         rows = await self.store.scenarios(run_id)
         failed = sum(1 for row in rows if not row["ok"])
@@ -235,12 +236,15 @@ class Engine:
         run_id: str,
         environment: Environment,
         spec: SuiteSpec,
-        queue: InProcessQueue,
+        queue: JobQueue,
         index: int,
     ) -> None:
         timeout = parse_duration(spec.timeout_per_scenario)
         while True:
-            job = await queue.get()
+            try:
+                job = await queue.get(consumer=f"worker-{index}")
+            except TimeoutError:
+                continue
             try:
                 if job.run_id in self._cancel:
                     await self._store_outcome(

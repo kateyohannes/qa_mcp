@@ -23,6 +23,7 @@ dependencies = [
     "junit-xml>=1.9",
     "mcp[cli]",
     "motor>=3.7.1",
+    "mysql-replication>=1.0.17",
     "nats-py>=2.17.0",
     "openapi-spec-validator>=0.9.0",
     "oracledb>=26.2.0",
@@ -33,6 +34,7 @@ dependencies = [
     "psycopg2-binary>=2.9.13",
     "psycopg[binary]>=3.3.10",
     "pydantic",
+    "pymysql>=1.2.4",
     "python-dotenv>=1.2.4",
     "pyyaml",
     "redis>=5",
@@ -71,7 +73,7 @@ files = ["src", "scripts"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb", "schemathesis", "schemathesis.*"]
+module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb", "schemathesis", "schemathesis.*", "nats", "nats.*", "pymysql", "pymysqlreplication", "pymysqlreplication.*"]
 ignore_missing_imports = true
 
 [dependency-groups]

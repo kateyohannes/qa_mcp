@@ -1,11 +1,13 @@
-"""Docker log and health reads. The socket is root-equivalent, so this stays on test hosts."""
+"""Docker log, health, and resource reads. The socket stays on test hosts."""
 
+import asyncio
 import re
 from datetime import UTC, datetime
 from typing import Any
 
 import aiodocker
 
+from qa_mcp.perf.stats import sample_point
 from qa_mcp.watchers.base import ChangeEvent
 
 _STAMP = re.compile(r"^(?P<ts>\d{4}-\d{2}-\d{2}T\S+)\s(?P<line>.*)$")
@@ -33,6 +35,29 @@ async def docker_health(container: str) -> dict[str, str]:
         return {"container": container, "status": status}
     finally:
         await docker.close()
+
+
+async def docker_stats(container: str) -> dict[str, object]:
+    """Two Docker samples so CPU is a delta. Memory is taken from the second sample."""
+    docker = aiodocker.Docker()
+    try:
+        found = await _find(docker, container)
+        if found is None:
+            return {"container": container, "status": "missing"}
+        info = await found.show()
+        host = info.get("HostConfig") if isinstance(info, dict) else None
+        nano = host.get("NanoCpus") if isinstance(host, dict) else 0
+        quota = float(nano or 0) / 1_000_000_000
+        first = _stats_dict(await found.stats(stream=False))
+        await asyncio.sleep(0.3)
+        second = _stats_dict(await found.stats(stream=False))
+    finally:
+        await docker.close()
+    if second is None:
+        return {"container": container, "status": "no-stats"}
+    point = sample_point(container, second, first, quota_cores=quota)
+    point["status"] = "ok"
+    return point
 
 
 async def docker_logs(
@@ -84,6 +109,12 @@ async def _find(docker: aiodocker.Docker, name: str) -> Any:
         if raw_name.endswith(name) or f"-{name}-" in f"-{raw_name}-":
             return container
     return None
+
+
+def _stats_dict(raw: object) -> dict[str, Any] | None:
+    if isinstance(raw, list):
+        raw = raw[-1] if raw else None
+    return raw if isinstance(raw, dict) else None
 
 
 def _lines(raw: object) -> list[str]:

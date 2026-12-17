@@ -16,6 +16,7 @@ from qa_mcp.server import (
     describe_endpoint,
     docker_health,
     docker_logs,
+    docker_stats,
     health,
     inject_failure,
     list_endpoints,
@@ -106,6 +107,7 @@ body:
     outputs.append(await collect_changes("missing"))
     outputs.append(await docker_logs("no-such-container", "0"))
     outputs.append(await docker_health("no-such-container"))
+    outputs.append(await docker_stats("no-such-container"))
     outputs.append(
         check_contracts(
             "asyncapi: '2.6.0'\nchannels: {}\n",

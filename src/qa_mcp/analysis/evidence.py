@@ -110,11 +110,7 @@ async def publish_run(
 ) -> None:
     service_map = _load_map()
     flows = list(service_map.flows)
-    containers = [
-        entry.container
-        for entry in service_map.services.values()
-        if entry.container
-    ]
+    containers = [entry.container for entry in service_map.services.values() if entry.container]
     started = run.get("started_at")
     since = max(0.0, started.timestamp() - 30) if isinstance(started, datetime) else 0
     logs = await _logs(containers, since)

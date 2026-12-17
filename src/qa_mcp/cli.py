@@ -33,6 +33,19 @@ def drift(env: str = typer.Option(..., "--env")) -> None:
 
 
 @app.command()
+def soak(seconds: float = typer.Option(86400, "--seconds")) -> None:
+    """Sample this process RSS while it loops. Exit 1 if memory grows more than 10%."""
+    from qa_mcp.ops.soak import run_soak
+
+    result = run_soak(seconds)
+    grew = bool(result["grew"])
+    samples = result["samples"]
+    count = len(samples) if isinstance(samples, list) else 0
+    typer.echo(f"soak seconds={seconds:g} samples={count} grew={grew}")
+    raise typer.Exit(1 if grew else 0)
+
+
+@app.command()
 def status(run_id: str) -> None:
     """Print done / passed / failed / remaining for a run."""
     raise typer.Exit(asyncio.run(_status(run_id)))

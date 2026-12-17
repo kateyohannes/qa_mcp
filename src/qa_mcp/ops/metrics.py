@@ -22,15 +22,11 @@ SCENARIO_DURATION = Histogram(
     "Scenario runtime",
     registry=REGISTRY,
 )
-WATCHER_LAG = Gauge(
-    "qa_watcher_lag_seconds", "Watcher lag", ["watcher"], registry=REGISTRY
-)
+WATCHER_LAG = Gauge("qa_watcher_lag_seconds", "Watcher lag", ["watcher"], registry=REGISTRY)
 WATCHER_BUFFER = Gauge(
     "qa_watcher_buffer_events", "Events held by a watcher", ["watcher"], registry=REGISTRY
 )
-TOOL_CALLS = Counter(
-    "qa_tool_calls_total", "MCP tool calls", ["tool", "status"], registry=REGISTRY
-)
+TOOL_CALLS = Counter("qa_tool_calls_total", "MCP tool calls", ["tool", "status"], registry=REGISTRY)
 SCHEMA_CACHE = Counter(
     "qa_schema_cache_total", "OpenAPI validator cache", ["result"], registry=REGISTRY
 )

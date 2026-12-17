@@ -53,14 +53,15 @@ class RedisQueue:
         )
         self._put += 1
 
-    async def get(self) -> Job:
+    async def get(self, consumer: str | None = None) -> Job:
         await self.ensure_group()
-        claimed = await self._claim()
+        name = consumer or self.consumer
+        claimed = await self._claim(name)
         if claimed is not None:
             return claimed
         messages = await self.redis.xreadgroup(
             self.group,
-            self.consumer,
+            name,
             {self.stream: ">"},
             count=1,
             block=self.block_ms,
@@ -91,11 +92,11 @@ class RedisQueue:
     async def close(self) -> None:
         await self.redis.aclose()
 
-    async def _claim(self) -> Job | None:
+    async def _claim(self, consumer: str) -> Job | None:
         result = await self.redis.xautoclaim(
             self.stream,
             self.group,
-            self.consumer,
+            consumer,
             self.min_idle_ms,
             start_id="0-0",
             count=1,

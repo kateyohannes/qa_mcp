@@ -1908,6 +1908,19 @@ wheels = [
 ]
 
 [[package]]
+name = "mysql-replication"
+version = "1.0.17"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+    { name = "pymysql" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b2/90/4f1680403239649c1611cc589c9d5d6c93301e928d52fcab212467136734/mysql_replication-1.0.17.tar.gz", hash = "sha256:59384d2d344e44cfdedc05c9089585838afdfd031a3ac514623315fdc7a364f4", size = 76245, upload-time = "2026-08-06T00:37:48.213Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/12/faba37ab84b717a390303e21c9fab9462e8347007d60f8b0aebd34de51bd/mysql_replication-1.0.17-py3-none-any.whl", hash = "sha256:280b13bdf290e2a83c355cd20f65a59d37b5df9197ce87f630e8b71d56745a3a", size = 84832, upload-time = "2026-08-06T00:37:47.274Z" },
+]
+
+[[package]]
 name = "nats-py"
 version = "2.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2629,6 +2642,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pymysql"
+version = "1.2.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c8/69/808dc3d9bcc7d2841cdc2909b978c64eb1c450b7cd7b42d5907f7de7567d/pymysql-1.2.4.tar.gz", hash = "sha256:491558165b8e11f3644c5f9cfb30cc9c9111ffd54e53d3aa91b9a0a20be2294f", size = 51598, upload-time = "2026-11-09T09:37:09.356Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/60/acffa1e7261fdc68fadf6f196b66058e03dcb3df239f2c0acbfd11165845/pymysql-1.2.4-py3-none-any.whl", hash = "sha256:e169bed906168fffd0088925f45b3df024c2775c6fd128da0df773d47c458840", size = 46892, upload-time = "2026-11-09T09:37:07.987Z" },
+]
+
+[[package]]
 name = "pyrate-limiter"
 version = "4.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2799,6 +2821,7 @@ dependencies = [
     { name = "junit-xml" },
     { name = "mcp", extra = ["cli"] },
     { name = "motor" },
+    { name = "mysql-replication" },
     { name = "nats-py" },
     { name = "openapi-spec-validator" },
     { name = "oracledb" },
@@ -2809,6 +2832,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg2-binary" },
     { name = "pydantic" },
+    { name = "pymysql" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "redis" },
@@ -2847,6 +2871,7 @@ requires-dist = [
     { name = "junit-xml", specifier = ">=1.9" },
     { name = "mcp", extras = ["cli"] },
     { name = "motor", specifier = ">=3.7.1" },
+    { name = "mysql-replication", specifier = ">=1.0.17" },
     { name = "nats-py", specifier = ">=2.17.0" },
     { name = "openapi-spec-validator", specifier = ">=0.9.0" },
     { name = "oracledb", specifier = ">=26.2.0" },
@@ -2857,6 +2882,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "psycopg2-binary", specifier = ">=2.9.13" },
     { name = "pydantic" },
+    { name = "pymysql", specifier = ">=1.2.4" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "pyyaml" },
     { name = "redis", specifier = ">=5" },

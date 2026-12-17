@@ -79,5 +79,5 @@ The AI analysis link is added once it's written.
 - [x] `run_schemathesis`, `check_contracts`, `inject_failure`, and `run_security_checks` are in the redaction leak test.
 - [x] `inject_failure` requires `approved_by`, refuses `is_production`, and restores the container in a finally block plus a watchdog. `network_delay` errors when `tc` is missing.
 - [x] Tool catalog in `09-build-plan.md` already lists the four tools.
-- [ ] 8.5 is an in-memory MySQL binlog adapter only. The test bed has no MySQL, so there is no bug-matrix row and RabbitMQ is not implemented.
+- [ ] 8.5 MySQL tails a live 8.0 row binlog (`tests/integration/test_gaps.py`). There is still no MySQL bug-matrix row, and RabbitMQ is not implemented.
 - [x] 8.6 posts a run summary when `QA_MCP_SLACK_WEBHOOK` is set. Telegram and email are not implemented.

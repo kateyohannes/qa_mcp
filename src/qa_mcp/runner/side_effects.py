@@ -17,8 +17,6 @@ from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.base import ChangeEvent, Cursor
 from qa_mcp.watchers.hub import Hub, get_hub
 from qa_mcp.watchers.kafka import KafkaWatcher, is_consumed
-from qa_mcp.watchers.mongo import MongoWatcher
-from qa_mcp.watchers.postgres import PostgresWatcher
 from qa_mcp.watchers.redis import ops_match
 
 
@@ -48,9 +46,14 @@ async def arm_side_effects(
     kafka: KafkaWatcher | None = None
     try:
         for expect in step.expect.db:
-            opened: PostgresWatcher | MongoWatcher
-            if environment.connections[expect.source].kind == "mongo":
+            kind = environment.connections[expect.source].kind
+            opened: Any
+            if kind == "mongo":
                 opened = await hub.open_mongo(expect.source, environment, resolver)
+            elif kind == "mysql":
+                opened = await hub.open_mysql(expect.source, environment, resolver)
+            elif kind == "oracle":
+                opened = await hub.open_oracle(expect.source, environment, resolver)
             else:
                 opened = await hub.open_postgres(expect.source, environment, resolver)
             cursors.append((opened, await opened.arm([expect.table])))

@@ -9,9 +9,7 @@ from qa_mcp.perf.models import LoadTest
 
 _TEMPLATE = re.compile(r"\{\{\s*([A-Za-z_][\w]*)\s*\}\}")
 _ONLY = re.compile(r"^\s*\{\{\s*([A-Za-z_][\w]*)\s*\}\}\s*$")
-_SECRET = re.compile(
-    r"\{\{\s*secret:([^}]+)\}\}|\{\{\s*secret\(\s*['\"]([^'\"]+)['\"]\s*\)\s*\}\}"
-)
+_SECRET = re.compile(r"\{\{\s*secret:([^}]+)\}\}|\{\{\s*secret\(\s*['\"]([^'\"]+)['\"]\s*\)\s*\}\}")
 
 
 def service_env(service: str) -> str:
@@ -105,9 +103,7 @@ def _step_lines(step: Step) -> list[str]:
     if call == "get":
         request = f"http.get({url}, {{ headers: {headers}, tags: {{ step: {tag} }} }})"
     else:
-        request = (
-            f"http.{call}({url}, {body}, {{ headers: {headers}, tags: {{ step: {tag} }} }})"
-        )
+        request = f"http.{call}({url}, {body}, {{ headers: {headers}, tags: {{ step: {tag} }} }})"
     lines = [
         "  {",
         f"    const res = {request};",

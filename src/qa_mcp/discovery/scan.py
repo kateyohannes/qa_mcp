@@ -56,9 +56,7 @@ def _patterns() -> dict[str, list[re.Pattern[str]]]:
     for name, expressions in loaded.items():
         if not isinstance(expressions, list):
             continue
-        compiled[str(name)] = [
-            re.compile(item) for item in expressions if isinstance(item, str)
-        ]
+        compiled[str(name)] = [re.compile(item) for item in expressions if isinstance(item, str)]
     return compiled
 
 

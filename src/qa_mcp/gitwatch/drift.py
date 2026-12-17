@@ -113,9 +113,7 @@ async def _tables(env: str, source: str, tables: list[str]) -> list[dict[str, st
     except Exception as exc:
         return [{"kind": "table", "name": source, "detail": f"schema unavailable: {exc}"}]
     present = {
-        str(item.get("name"))
-        for item in described.get("tables", [])
-        if isinstance(item, dict)
+        str(item.get("name")) for item in described.get("tables", []) if isinstance(item, dict)
     }
     return [
         {"kind": "table", "name": table, "detail": f"table {table} is missing from {source}"}
