@@ -1,0 +1,50 @@
+[project]
+name = "qa-mcp"
+version = "0.0.1"
+description = "MCP server that runs deterministic QA across a multi-service system."
+readme = "README.md"
+authors = [
+    { name = "Yohannes Teshome", email = "kateyohannes@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "mcp[cli]",
+    "pydantic",
+    "pyyaml",
+    "structlog",
+]
+
+[project.scripts]
+qa-mcp = "qa_mcp.server:main"
+
+[build-system]
+requires = ["uv_build>=0.13.17,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["integration: needs testbed running"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.mypy]
+strict = true
+files = ["src", "scripts"]
+python_version = "3.12"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+    "types-pyyaml>=6.0.12.20261217",
+]

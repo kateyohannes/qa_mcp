@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "ServiceEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repo"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "last_analyzed_sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Analyzed Sha"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "openapi": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Openapi"
+        },
+        "container": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Container"
+        },
+        "db": {
+          "additionalProperties": true,
+          "title": "Db",
+          "type": "object"
+        },
+        "publishes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Publishes",
+          "type": "array"
+        },
+        "consumes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Consumes",
+          "type": "array"
+        },
+        "cache": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cache",
+          "type": "array"
+        },
+        "secrets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Secrets",
+          "type": "object"
+        }
+      },
+      "title": "ServiceEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "services": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ServiceEntry"
+      },
+      "title": "Services",
+      "type": "object"
+    },
+    "flows": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Flows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "services"
+  ],
+  "title": "ServiceMap",
+  "type": "object"
+}

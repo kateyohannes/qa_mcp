@@ -23,6 +23,18 @@ between docs, internal links, code-block structure.
 | 12 | phase-3 | Debezium Oracle needs the JDBC driver added and `database.pdb.name` for CDB; Docker `since` takes Unix seconds; socket access is root-level | notes added |
 | 13 | phase-6, 09 | `pathspec` used but not installed. Tool catalog in 09 was missing tools defined in the phase guides | install added, catalog synced |
 
+## 2026-12-17: Phase 0 library check
+
+The official `mcp` package resolved to **2.3.0**. `mcp.server.fastmcp.FastMCP` is gone.
+Importing it raises `ModuleNotFoundError` and points at `MCPServer`.
+
+| # | File | Issue | Fix |
+|---|---|---|---|
+| 14 | phase-0, server.py | `FastMCP` was renamed in mcp 2 | `from mcp.server.mcpserver import MCPServer`; `MCPServer("qa-mcp", version=__version__)` |
+| 15 | demo services | `kafka-python` 2.0.2 raises `ModuleNotFoundError: kafka.vendor.six.moves` on Python 3.12 | demo images use `kafka-python-ng` 2.2.3, same `kafka` import |
+
+Runtime is pinned to Python 3.12 (`requires-python >= 3.12`, `.python-version`). Redpanda and Jaeger images are pinned (`redpandadata/redpanda:v24.3.1`, `jaegertracing/all-in-one:1.62.0`) so the test bed does not float on `latest`. NATS and Jaeger images have no shell, so they have no Compose healthcheck.
+
 ### Known assumptions (not errors, just open decisions)
 - Language is Python (recommended, still unchecked in the 07 open decisions)
 - Queue: Redis Streams in Phase 7 (NATS is the alternative)

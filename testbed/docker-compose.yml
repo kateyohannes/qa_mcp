@@ -1,0 +1,137 @@
+# Local development only. Do not point this file at a real environment.
+services:
+  postgres:
+    build: ./postgres
+    environment:
+      POSTGRES_USER: qa
+      POSTGRES_PASSWORD: qa-pg-Local-7731
+      POSTGRES_DB: shop
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10"]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "qa"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["27017:27017"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "try{rs.status().ok}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok}",
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  redpanda:
+    image: redpandadata/redpanda:v24.3.1
+    command:
+      [
+        "redpanda",
+        "start",
+        "--mode",
+        "dev-container",
+        "--smp",
+        "1",
+        "--kafka-addr",
+        "internal://0.0.0.0:9092,external://0.0.0.0:19092",
+        "--advertise-kafka-addr",
+        "internal://redpanda:9092,external://localhost:19092",
+      ]
+    ports: ["19092:19092"]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 15s
+
+  nats:
+    # Official image is scratch: no shell, so Compose cannot healthcheck it.
+    image: nats:2.10
+    command: ["-js", "-m", "8222"]
+    ports: ["4222:4222", "8222:8222"]
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--notify-keyspace-events", "KEA"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  vault:
+    image: hashicorp/vault:1.17
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: dev-only-token
+      VAULT_ADDR: http://127.0.0.1:8200
+    cap_add: [IPC_LOCK]
+    ports: ["8200:8200"]
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  jaeger:
+    # all-in-one is distroless, so there is no in-container health command.
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686", "4317:4317", "4318:4318"]
+
+  order-svc:
+    build: ./demo-services/order-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP: redpanda:9092
+      BUG_WRONG_SCHEMA: ${BUG_WRONG_SCHEMA:-0}
+      BUG_NO_REDIS_DECR: ${BUG_NO_REDIS_DECR:-0}
+      BUG_ERROR_LOG: ${BUG_ERROR_LOG:-0}
+      BUG_SLOW_MS: ${BUG_SLOW_MS:-0}
+    ports: ["8001:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  payment-svc:
+    build: ./demo-services/payment-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      KAFKA_BOOTSTRAP: redpanda:9092
+      BUG_PAYMENT_NO_CONSUME: ${BUG_PAYMENT_NO_CONSUME:-0}
+      BUG_DLQ: ${BUG_DLQ:-0}
+    ports: ["8002:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

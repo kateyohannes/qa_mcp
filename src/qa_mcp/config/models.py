@@ -1,0 +1,119 @@
+"""Pydantic models for environments, scenarios, and the service map.
+
+`extra="forbid"` so a typo in YAML fails validation instead of being ignored.
+`schema` and `json` are stored as `schema_` and `json_` because those names
+collide with BaseModel methods; YAML still uses the short names via aliases.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class Connection(Strict):
+    kind: Literal[
+        "postgres",
+        "mongo",
+        "oracle",
+        "mysql",
+        "kafka",
+        "nats",
+        "redis",
+        "docker",
+        "vault",
+    ]
+    # May contain secret refs: postgres://{{secret:db_user}}:{{secret:db_pass}}@host/db
+    url: str
+    read_only: bool = True
+
+
+class Environment(Strict):
+    name: str
+    base_urls: dict[str, str]
+    connections: dict[str, Connection]
+    secrets: dict[str, str] = Field(default_factory=dict)
+    allow_load: bool = False
+    is_production: bool = False
+    concurrency_per_service: dict[str, int] = Field(default_factory=dict)
+
+
+class DbExpect(Strict):
+    source: str
+    table: str
+    op: Literal["INSERT", "UPDATE", "DELETE"]
+    match: dict[str, object] = Field(default_factory=dict)
+    count: int | None = None
+
+
+class KafkaExpect(Strict):
+    topic: str
+    consumed_by: str | None = None
+    within: str = "5s"
+    match: dict[str, object] = Field(default_factory=dict)
+
+
+class RedisExpect(Strict):
+    key: str
+    op: str
+
+
+class LogExpect(Strict):
+    container: str
+    no_match: str | None = None
+    match: str | None = None
+
+
+class Expect(Strict):
+    status: int | list[int] | None = None
+    schema_: bool = Field(default=False, alias="schema")
+    json_: dict[str, object] = Field(default_factory=dict, alias="json")
+    max_ms: int | None = None
+    db: list[DbExpect] = Field(default_factory=list)
+    kafka: list[KafkaExpect] = Field(default_factory=list)
+    redis: list[RedisExpect] = Field(default_factory=list)
+    logs: list[LogExpect] = Field(default_factory=list)
+
+
+def _empty_expect() -> Expect:
+    return Expect()
+
+
+class Step(Strict):
+    name: str
+    call: str
+    service: str | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: object | None = None
+    extract: dict[str, str] = Field(default_factory=dict)
+    expect: Expect = Field(default_factory=_empty_expect)
+
+
+class Scenario(Strict):
+    scenario: str
+    tags: list[str] = Field(default_factory=list)
+    vars: dict[str, object] = Field(default_factory=dict)
+    steps: list[Step]
+    teardown: list[Step] = Field(default_factory=list)
+
+
+class ServiceEntry(Strict):
+    repo: str | None = None
+    paths: list[str] = Field(default_factory=list)
+    last_analyzed_sha: str | None = None
+    depends_on: list[str] = Field(default_factory=list)
+    openapi: str | None = None
+    container: str | None = None
+    db: dict[str, object] = Field(default_factory=dict)
+    publishes: list[str] = Field(default_factory=list)
+    consumes: list[str] = Field(default_factory=list)
+    cache: list[str] = Field(default_factory=list)
+    secrets: dict[str, str] = Field(default_factory=dict)
+
+
+class ServiceMap(Strict):
+    services: dict[str, ServiceEntry]
+    flows: list[str] = Field(default_factory=list)

@@ -1,0 +1,315 @@
+{
+  "$defs": {
+    "DbExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "INSERT",
+            "UPDATE",
+            "DELETE"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        }
+      },
+      "required": [
+        "source",
+        "table",
+        "op"
+      ],
+      "title": "DbExpect",
+      "type": "object"
+    },
+    "Expect": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "schema": {
+          "default": false,
+          "title": "Schema",
+          "type": "boolean"
+        },
+        "json": {
+          "additionalProperties": true,
+          "title": "Json",
+          "type": "object"
+        },
+        "max_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Ms"
+        },
+        "db": {
+          "items": {
+            "$ref": "#/$defs/DbExpect"
+          },
+          "title": "Db",
+          "type": "array"
+        },
+        "kafka": {
+          "items": {
+            "$ref": "#/$defs/KafkaExpect"
+          },
+          "title": "Kafka",
+          "type": "array"
+        },
+        "redis": {
+          "items": {
+            "$ref": "#/$defs/RedisExpect"
+          },
+          "title": "Redis",
+          "type": "array"
+        },
+        "logs": {
+          "items": {
+            "$ref": "#/$defs/LogExpect"
+          },
+          "title": "Logs",
+          "type": "array"
+        }
+      },
+      "title": "Expect",
+      "type": "object"
+    },
+    "KafkaExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        },
+        "consumed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumed By"
+        },
+        "within": {
+          "default": "5s",
+          "title": "Within",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "KafkaExpect",
+      "type": "object"
+    },
+    "LogExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "container": {
+          "title": "Container",
+          "type": "string"
+        },
+        "no_match": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "No Match"
+        },
+        "match": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Match"
+        }
+      },
+      "required": [
+        "container"
+      ],
+      "title": "LogExpect",
+      "type": "object"
+    },
+    "RedisExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "op": {
+          "title": "Op",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "op"
+      ],
+      "title": "RedisExpect",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "call": {
+          "title": "Call",
+          "type": "string"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "extract": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Extract",
+          "type": "object"
+        },
+        "expect": {
+          "$ref": "#/$defs/Expect"
+        }
+      },
+      "required": [
+        "name",
+        "call"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "scenario": {
+      "title": "Scenario",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "vars": {
+      "additionalProperties": true,
+      "title": "Vars",
+      "type": "object"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "title": "Steps",
+      "type": "array"
+    },
+    "teardown": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "title": "Teardown",
+      "type": "array"
+    }
+  },
+  "required": [
+    "scenario",
+    "steps"
+  ],
+  "title": "Scenario",
+  "type": "object"
+}

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Seed the local test bed: tables, topics, a Vault secret, and a Redis seat counter.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+compose() {
+  docker compose -f docker-compose.yml "$@"
+}
+
+echo "waiting for postgres"
+for _ in $(seq 1 60); do
+  if compose exec -T postgres pg_isready -U qa >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+
+compose exec -T postgres psql -U qa -d shop <<'SQL'
+CREATE TABLE IF NOT EXISTS orders (
+  id BIGSERIAL PRIMARY KEY,
+  event_id INT NOT NULL,
+  qty INT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'created',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS seats (
+  event_id INT PRIMARY KEY,
+  available INT NOT NULL
+);
+INSERT INTO seats (event_id, available) VALUES (42, 100)
+ON CONFLICT (event_id) DO NOTHING;
+CREATE TABLE IF NOT EXISTS payments (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+SQL
+
+echo "waiting for mongo replica set"
+for _ in $(seq 1 60); do
+  if compose exec -T mongo mongosh --quiet --eval "rs.status().ok" | grep -q '^1$'; then
+    break
+  fi
+  sleep 1
+done
+compose exec -T mongo mongosh --quiet --eval 'db.getSiblingDB("audit").createCollection("logs")' || true
+
+echo "creating kafka topics"
+for topic in order.created payment.completed order.dlq; do
+  compose exec -T redpanda rpk topic create "$topic" --partitions 1 --replicas 1 || true
+done
+
+echo "writing vault secret"
+compose exec -T \
+  -e VAULT_ADDR=http://127.0.0.1:8200 \
+  -e VAULT_TOKEN=dev-only-token \
+  vault vault kv put secret/shop/postgres username=qa password=qa-pg-Local-7731
+
+compose exec -T redis redis-cli SET event:42:available 100
+
+echo "seeded"

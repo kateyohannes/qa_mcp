@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: design complete and audited. Ready to start Phase 0.**
+> **Status: Phase 0 foundations are in the tree.** Design is audited. Run the test bed and register the server to finish the Phase 0 checklist.
 > Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
 
 ## Core idea

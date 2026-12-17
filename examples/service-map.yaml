@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../schemas/service-map.json
+services:
+  order-svc:
+    repo: git@example.com/order-svc.git
+    paths: [src/, openapi.yaml, docker-compose.yml]
+    last_analyzed_sha: 4f2a9c1
+    depends_on: [payment-svc]
+    openapi: ./order/openapi.yaml
+    container: order-svc
+    db:
+      source: pg_main
+      tables: [orders, seats]
+    publishes: [order.created]
+    consumes: [payment.completed]
+    cache: ["event:*"]
+    secrets:
+      db_password: vault:secret/shop/postgres#password
+  payment-svc:
+    container: payment-svc
+    db:
+      source: pg_main
+      tables: [payments]
+    publishes: [payment.completed]
+    consumes: [order.created]
+flows:
+  - "order.created → payment-svc → payment.completed → order-svc"

@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "Connection": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "postgres",
+            "mongo",
+            "oracle",
+            "mysql",
+            "kafka",
+            "nats",
+            "redis",
+            "docker",
+            "vault"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "read_only": {
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "url"
+      ],
+      "title": "Connection",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "base_urls": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Base Urls",
+      "type": "object"
+    },
+    "connections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Connection"
+      },
+      "title": "Connections",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Secrets",
+      "type": "object"
+    },
+    "allow_load": {
+      "default": false,
+      "title": "Allow Load",
+      "type": "boolean"
+    },
+    "is_production": {
+      "default": false,
+      "title": "Is Production",
+      "type": "boolean"
+    },
+    "concurrency_per_service": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Concurrency Per Service",
+      "type": "object"
+    }
+  },
+  "required": [
+    "name",
+    "base_urls",
+    "connections"
+  ],
+  "title": "Environment",
+  "type": "object"
+}

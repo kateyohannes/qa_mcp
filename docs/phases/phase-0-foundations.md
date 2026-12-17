@@ -157,10 +157,11 @@ Toggle with: `BUG_PAYMENT_NO_CONSUME=1 docker compose up -d payment-svc`.
 `src/qa_mcp/server.py`:
 
 ```python
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from qa_mcp import __version__
 
-mcp = FastMCP("qa-mcp")
+# mcp 2 renamed FastMCP to MCPServer. See AUDIT.md.
+mcp = MCPServer("qa-mcp", version=__version__)
 
 @mcp.tool()
 def health() -> dict:
