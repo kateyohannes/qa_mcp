@@ -206,6 +206,8 @@ def bound_groups(groups: list[dict[str, Any]], run_id: str) -> dict[str, Any]:
                 "title": group.get("title"),
                 "count": group.get("count"),
                 "scenarios": sample,
+                "flaky": bool(group.get("flaky")),
+                "flip_rate": group.get("flip_rate"),
             }
         )
     payload: dict[str, Any] = {"run_id": run_id, "groups": visible, "truncated": False}

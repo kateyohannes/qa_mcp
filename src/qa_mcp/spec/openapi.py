@@ -74,7 +74,23 @@ class LoadedSpec(BaseModel):
 SPECS: dict[str, LoadedSpec] = {}
 
 
+CACHE_HITS = 0
+CACHE_MISSES = 0
+
+
 def load_openapi(service: str, source: str) -> dict[str, Any]:
+    global CACHE_HITS, CACHE_MISSES
+    cached = SPECS.get(service)
+    if cached is not None and cached.source == source:
+        CACHE_HITS += 1
+        from qa_mcp.ops.metrics import SCHEMA_CACHE
+
+        SCHEMA_CACHE.labels(result="hit").inc()
+        return {"endpoints": len(cached.endpoints), "warnings": cached.warnings, "cached": True}
+    CACHE_MISSES += 1
+    from qa_mcp.ops.metrics import SCHEMA_CACHE
+
+    SCHEMA_CACHE.labels(result="miss").inc()
     document, warnings = _load_document(source)
     try:
         validate(document)

@@ -7,6 +7,8 @@ from qa_mcp.paths import resolve_named_file
 
 
 def load_environment(name: str) -> Environment:
+    if "://" in name:
+        raise ValueError("environments are loaded from environments/, not from a URL")
     path = resolve_named_file(
         name,
         "examples/environments/{name}.yaml",

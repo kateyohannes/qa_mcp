@@ -64,7 +64,7 @@ async def test_slow_buy_regresses_against_the_baseline(tmp_path: Path) -> None:
     engine = Engine(Store(f"sqlite+aiosqlite:///{tmp_path / 'qa.db'}"))
     healthy = await _run(engine)
     assert (await engine.status(healthy))["status"] == "passed"
-    await engine.set_baseline(healthy)
+    await engine.set_baseline(healthy, approved_by="test")
     await asyncio.to_thread(_recreate_order, 500)
     try:
         slow = await _run(engine)

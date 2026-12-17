@@ -27,6 +27,12 @@ def run(
 
 
 @app.command()
+def drift(env: str = typer.Option(..., "--env")) -> None:
+    """Report service-map drift. Exit 1 when anything is missing."""
+    raise typer.Exit(asyncio.run(_drift(env)))
+
+
+@app.command()
 def status(run_id: str) -> None:
     """Print done / passed / failed / remaining for a run."""
     raise typer.Exit(asyncio.run(_status(run_id)))
@@ -54,6 +60,20 @@ async def _run(
     if snapshot["status"] in {"failed", "cancelled"} or fail_on_error:
         return 1
     return 2
+
+
+async def _drift(env: str) -> int:
+    from qa_mcp.gitwatch.drift import check_drift
+
+    try:
+        result = await check_drift(env)
+    except Exception as exc:
+        typer.echo(str(exc), err=True)
+        return 2
+    mismatches = result.get("mismatches")
+    count = len(mismatches) if isinstance(mismatches, list) else 0
+    typer.echo(f"drift mismatches={count}")
+    return 0 if result.get("ok") else 1
 
 
 async def _status(run_id: str) -> int:

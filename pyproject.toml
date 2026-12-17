@@ -11,6 +11,7 @@ dependencies = [
     "aiodocker>=0.27.0",
     "aiokafka>=0.15.0",
     "aiosqlite>=0.22.1",
+    "asyncpg>=0.32.0",
     "fastjsonschema>=2.22.3",
     "httpx>=0.29.0",
     "hvac>=2.4.0",
@@ -25,8 +26,10 @@ dependencies = [
     "nats-py>=2.17.0",
     "openapi-spec-validator>=0.9.0",
     "oracledb>=26.2.0",
+    "orjson>=3.13.0",
     "pathspec>=1.1.1",
     "prance>=26.7.19.0",
+    "prometheus-client>=0.27.0",
     "psycopg2-binary>=2.9.13",
     "psycopg[binary]>=3.3.10",
     "pydantic",
@@ -36,11 +39,13 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog",
     "typer>=0.29.4",
+    "uvloop>=0.24.0",
 ]
 
 [project.scripts]
 qa-mcp = "qa_mcp.server:main"
 qa-mcp-cli = "qa_mcp.cli:app"
+qa-worker = "qa_mcp.engine.worker:main"
 
 [build-system]
 requires = ["uv_build>=0.13.17,<0.14.0"]

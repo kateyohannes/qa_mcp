@@ -68,6 +68,18 @@ class ArtifactRow(Base):
     path: Mapped[str]
 
 
+class ScenarioHistoryRow(Base):
+    __tablename__ = "scenario_history"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    scenario: Mapped[str]
+    env: Mapped[str]
+    git_sha: Mapped[str]
+    run_id: Mapped[str]
+    ok: Mapped[bool]
+    ts: Mapped[datetime]
+
+
 class PerfBaselineRow(Base):
     __tablename__ = "perf_baselines"
 
@@ -187,7 +199,37 @@ class Store:
                         effects=step.get("effects") or [],
                     )
                 )
+            run = await session.get(RunRow, run_id)
+            if run is not None:
+                session.add(
+                    ScenarioHistoryRow(
+                        scenario=scenario,
+                        env=run.env,
+                        git_sha=run.git_sha or "",
+                        run_id=run_id,
+                        ok=ok,
+                        ts=datetime.now(UTC),
+                    )
+                )
             await session.commit()
+
+    async def has_scenario(self, scenario_id: str) -> bool:
+        async with self.sessions() as session:
+            return await session.get(ScenarioResultRow, scenario_id) is not None
+
+    async def recent_history(
+        self, scenario: str, env: str, limit: int = 20
+    ) -> list[tuple[bool, str]]:
+        async with self.sessions() as session:
+            result = await session.execute(
+                select(ScenarioHistoryRow)
+                .where(ScenarioHistoryRow.scenario == scenario, ScenarioHistoryRow.env == env)
+                .order_by(ScenarioHistoryRow.id.desc())
+                .limit(limit)
+            )
+            rows = list(result.scalars())
+        rows.reverse()
+        return [(row.ok, row.git_sha) for row in rows]
 
     async def update_totals(self, run_id: str, **fields: object) -> None:
         async with self._write, self.sessions() as session:

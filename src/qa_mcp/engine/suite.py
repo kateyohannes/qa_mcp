@@ -1,6 +1,7 @@
 """Expand a suite file into validated scenario paths."""
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,6 +27,8 @@ class SuiteSpec(BaseModel):
     timeout_per_scenario: str = "120s"
     allow_production: bool = False
     read_only: bool = False
+    data_strategy: Literal["none", "namespaced", "pooled", "ephemeral"] = "none"
+    retry_flaky: int = 0
 
 
 def parse_duration(text: str) -> float:
@@ -64,6 +67,15 @@ def expand_suite(spec: SuiteSpec, suite_path: Path) -> list[Path]:
         except Exception as exc:
             errors.append(f"{path}: {exc}")
             continue
+        if spec.read_only:
+            for step in [*scenario.steps, *scenario.teardown]:
+                method = step.call.split(" ", 1)[0].upper()
+                if method != "GET":
+                    errors.append(
+                        f"{path}: {step.name} is {method}; a read-only suite allows GET only"
+                    )
+        if spec.data_strategy in {"namespaced", "pooled"} and not scenario.teardown:
+            errors.append(f"{path}: {spec.data_strategy} suites require a teardown")
         tags = set(scenario.tags)
         if spec.include.tags and tags.isdisjoint(spec.include.tags):
             continue

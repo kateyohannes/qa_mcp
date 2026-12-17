@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import subprocess
 import uuid
 from collections import defaultdict
@@ -45,6 +46,9 @@ class Engine:
         paths = expand_suite(spec, suite_path)
         environment = load_environment(env_name)
         self._refuse_production(spec, environment)
+        limit = int(os.environ.get("QA_MCP_MAX_SCENARIOS", "5000"))
+        if len(paths) > limit:
+            raise ValueError(f"suite has {len(paths)} scenarios; the limit is {limit}")
         warnings = await self._drift_warnings(env_name, environment)
         if self.runner is execute_scenario:
             for service, base in environment.base_urls.items():
@@ -76,6 +80,11 @@ class Engine:
         environment = load_environment(env_name)
         refuse_load(environment)
         load = load_load_test(load_name)
+        from qa_mcp.perf.runner import max_runtime
+
+        cap = float(os.environ.get("QA_MCP_MAX_LOAD_SECONDS", "3600"))
+        if max_runtime(load) > cap:
+            raise PermissionError(f"load test exceeds the {cap:g}s limit")
         run_id = uuid.uuid4().hex
         await self.store.create_run(
             run_id,
@@ -90,7 +99,9 @@ class Engine:
         )
         return {"run_id": run_id}
 
-    async def set_baseline(self, run_id: str) -> dict[str, Any]:
+    async def set_baseline(self, run_id: str, approved_by: str = "") -> dict[str, Any]:
+        if not approved_by:
+            raise PermissionError("set_baseline needs approved_by")
         await self._ensure()
         path = project_root() / "reports" / run_id / "perf.json"
         summary = json.loads(path.read_text(encoding="utf-8"))
@@ -230,7 +241,7 @@ class Engine:
                         job, worker=f"worker-{index}", ok=False, error="cancelled", steps=[]
                     )
                     continue
-                await self._run_job(job, environment, timeout, f"worker-{index}")
+                await self._run_job(job, environment, timeout, f"worker-{index}", spec)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -240,10 +251,30 @@ class Engine:
             finally:
                 await queue.ack(job)
 
+    async def run_queued(self, job: Job) -> None:
+        """Run one job that a Redis worker claimed."""
+        await self._ensure()
+        run = await self.store.get_run(job.run_id)
+        environment = load_environment(str(run["env"]))
+        spec, _path = load_suite(str(run["suite"]))
+        await self._run_job(
+            job, environment, parse_duration(spec.timeout_per_scenario), "redis-worker", spec
+        )
+
     async def _run_job(
-        self, job: Job, environment: Environment, limit_s: float, worker: str
+        self,
+        job: Job,
+        environment: Environment,
+        limit_s: float,
+        worker: str,
+        spec: SuiteSpec | None = None,
     ) -> None:
         scenario = load_scenario(job.scenario_path)
+        if spec is not None and spec.data_strategy == "namespaced":
+            from qa_mcp.isolation import namespace
+
+            scenario = scenario.model_copy(deep=True)
+            scenario.vars = {**scenario.vars, "ns": namespace(job.run_id, worker)}
         task: asyncio.Task[Any] = asyncio.create_task(
             self._limited(scenario, environment), name=f"scenario-{job.index}"
         )
@@ -265,14 +296,25 @@ class Engine:
             return
         finally:
             self._tasks[job.run_id].discard(task)
+        retried_ok = False
+        if spec is not None and spec.retry_flaky and not result.ok:
+            retry = await self.runner(scenario, environment, SecretResolver())
+            if retry.ok:
+                result = retry
+                retried_ok = True
         dumped = REDACTOR.scrub(result.model_dump(mode="json"))
         steps = dumped["steps"] if isinstance(dumped, dict) else []
-        error = None if result.ok else _first_error(steps)
+        if retried_ok:
+            error: str | None = "passed_on_retry"
+        elif result.ok:
+            error = None
+        else:
+            error = str(_first_error(steps) or "failed")
         await self._store_outcome(
             job,
             worker=worker,
             ok=bool(result.ok),
-            error=None if result.ok else str(error or "failed"),
+            error=error,
             steps=steps if isinstance(steps, list) else [],
             duration_ms=result.duration_ms,
         )

@@ -176,3 +176,16 @@ def _string_headers(headers: object) -> dict[str, str]:
 
 def client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=TIMEOUT)
+
+
+_POOL: dict[str, httpx.AsyncClient] = {}
+
+
+def shared_client(env: str) -> httpx.AsyncClient:
+    """One client per environment, reused by worker tasks."""
+    existing = _POOL.get(env)
+    if existing is not None and not existing.is_closed:
+        return existing
+    pooled = httpx.AsyncClient(timeout=TIMEOUT, limits=httpx.Limits(max_connections=100))
+    _POOL[env] = pooled
+    return pooled

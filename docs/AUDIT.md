@@ -55,6 +55,10 @@ k6 on this machine is **2.2.0**. `--summary-export` writes metric stats flat on 
 
 `jsonpatch` 1.49 applies the map patch. `pathspec` still accepts `gitwildmatch`, but that name is deprecated, so the classifier uses the `gitignore` style. `git fetch` is best-effort and a repo with no remote does not fail the diff. AsyncAPI 2 `publish` means the service publishes that channel. Container drift matches the map's container field with the same substring match as the Docker log reader (`order-svc` finds `testbed-order-svc-1`). Vault checks list path names only. On the fixture repo, five of the six classification commits are skip or auto-handle; only the Kafka topic rename needs AI review.
 
+## 2026-12-17: Phase 7
+
+The queue is Redis Streams (`XADD` / `XREADGROUP` / `XAUTOCLAIM`), not NATS. `uvloop` is installed in the worker process. `orjson` encodes the audit log. `prometheus-client` serves the metrics registry. `asyncpg` is the Postgres driver for `QA_MCP_DB=postgresql+asyncpg://...`; the default store is still SQLite. OpenAPI validators are compiled once per service and source. Ephemeral isolation returns a compose project name and does not start Testcontainers. A 1,000-job Redis run with 4 consumers finished in the integration test. The 24-hour soak and the three unattended Jenkins nights were not executed.
+
 ### Known assumptions (not errors, just open decisions)
 - Language is Python (recommended, still unchecked in the 07 open decisions)
 - Queue: Redis Streams in Phase 7 (NATS is the alternative)

@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: Phase 6 (discovery and gitwatch) is in the tree.** A git diff is classified into skip, auto-handle, or AI review. Map patches are stored until a person confirms them, and a drift check runs before each suite. Phase 5 load tests stay in place.
+> **Status: Phase 7 (scale and hardening) is in the tree.** Jobs can run through Redis Streams on separate workers. Suites can namespace test data, flaky scenarios are labeled, and production suites must be read-only. Phase 6 gitwatch stays in place.
 > Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
 
 ## Core idea

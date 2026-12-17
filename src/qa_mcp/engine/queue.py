@@ -10,6 +10,8 @@ class Job:
     run_id: str
     scenario_path: str
     index: int
+    attempt: int = 1
+    delivery_id: str = ""
 
 
 class JobQueue(Protocol):

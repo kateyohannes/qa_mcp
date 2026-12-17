@@ -255,9 +255,9 @@ def get_perf_summary(run_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
-async def set_baseline(run_id: str) -> dict[str, Any]:
-    """Store this run's per-step p95 as the baseline. Explicit and human-approved."""
-    return await get_engine().set_baseline(run_id)
+async def set_baseline(run_id: str, approved_by: str = "") -> dict[str, Any]:
+    """Store this run's per-step p95 as the baseline. Requires approved_by."""
+    return await get_engine().set_baseline(run_id, approved_by)
 
 
 @mcp.tool()
@@ -355,7 +355,8 @@ def analyze_run(run_id: str) -> str:
         "3. Use get_service_map to trace the flow across services.\n"
         "4. For each group report symptom, failing service, quoted evidence,\n"
         "   likely root cause, confidence (high/med/low), and the next check.\n"
-        "5. Separate likely-flaky or environment issues from real defects.\n"
+        "5. Groups with flaky: true are separate from real defects.\n"
+        "   Report their flip_rate and do not treat a retry pass as a new bug.\n"
         "Do not invent evidence; say 'unknown' when evidence is insufficient.\n"
         "6. Call write_report with that analysis so it is saved on the run."
     )

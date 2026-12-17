@@ -1,0 +1,12 @@
+{
+  "title": "qa-mcp",
+  "panels": [
+    {"title": "Queue depth", "targets": [{"expr": "qa_queue_depth"}]},
+    {"title": "Jobs in flight", "targets": [{"expr": "qa_jobs_inflight"}]},
+    {"title": "Scenario duration", "targets": [{"expr": "qa_scenario_duration_seconds"}]},
+    {"title": "Watcher lag", "targets": [{"expr": "qa_watcher_lag_seconds"}]},
+    {"title": "Watcher buffer", "targets": [{"expr": "qa_watcher_buffer_events"}]},
+    {"title": "Tool calls", "targets": [{"expr": "qa_tool_calls_total"}]},
+    {"title": "Process memory", "targets": [{"expr": "process_resident_memory_bytes"}]}
+  ]
+}
