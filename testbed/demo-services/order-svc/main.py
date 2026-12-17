@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from kafka import KafkaProducer
 from kafka.errors import KafkaError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 from redis import Redis
@@ -47,11 +47,13 @@ class LoginOut(BaseModel):
 
 class OrderIn(BaseModel):
     event_id: int
-    qty: int = Field(ge=1)
+    qty: int
 
 
 _idempotency: dict[str, int] = {}
 _idempotency_lock = threading.Lock()
+_owners: dict[int, str] = {}
+_owners_lock = threading.Lock()
 
 
 class OrderOut(BaseModel):
@@ -118,8 +120,24 @@ def health() -> dict[str, str]:
 
 
 @app.post("/auth/login", response_model=LoginOut)
-def login() -> LoginOut:
-    return LoginOut(access_token="demo-token")
+async def login(request: Request) -> LoginOut:
+    username = "demo"
+    if request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = None
+        if isinstance(payload, dict) and payload.get("username"):
+            username = str(payload["username"])
+    token = "demo-token" if username == "demo" else f"user-{username}"
+    return LoginOut(access_token=token)
+
+
+def _token(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return header.split(" ", 1)[1].strip()
+    return ""
 
 
 def _traceparent(request: Request) -> str:
@@ -131,8 +149,23 @@ def _traceparent(request: Request) -> str:
     return f"00-{trace_id}-{span_id}-01"
 
 
-@app.post("/orders", response_model=OrderOut, status_code=201)
+@app.post(
+    "/orders",
+    response_model=OrderOut,
+    status_code=201,
+    responses={
+        400: {"description": "malformed body"},
+        409: {"description": "sold out"},
+        422: {"description": "qty must be at least 1"},
+    },
+)
 def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
+    # The negative-qty bug has to be visible to Schemathesis, so qty is not
+    # rejected by the schema. A non-positive qty is still a 422 when the bug is off.
+    if _flag("BUG_500_ON_NEGATIVE_QTY") and body.qty < 0:
+        return JSONResponse({"detail": "quantity fault"}, status_code=500)
+    if body.qty < 1:
+        return JSONResponse({"detail": "qty must be at least 1"}, status_code=422)
     delay = _slow_ms()
     if delay:
         time.sleep(delay / 1000)
@@ -163,6 +196,9 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
             if row is None:
                 raise RuntimeError("insert did not return an id")
             order_id = int(row[0])
+            owner = _token(request) or "demo-token"
+            with _owners_lock:
+                _owners[order_id] = owner
             cur.execute(
                 "UPDATE seats SET available = available - %s, trace_id = %s WHERE event_id = %s",
                 (body.qty, trace_id, body.event_id),
@@ -201,12 +237,27 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
     return OrderOut(id=order_id, status="created")
 
 
-@app.get("/orders/{order_id}", response_model=OrderOut)
-def get_order(order_id: int) -> OrderOut | JSONResponse:
+@app.get(
+    "/orders/{order_id}",
+    response_model=OrderOut,
+    responses={
+        401: {"description": "unauthorized"},
+        403: {"description": "forbidden"},
+        404: {"description": "not found"},
+    },
+)
+def get_order(order_id: int, request: Request) -> OrderOut | JSONResponse:
+    token = _token(request)
+    if not token:
+        return JSONResponse({"detail": "unauthorized"}, status_code=401)
     with _db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT id, status FROM orders WHERE id = %s", (order_id,))
             row = cur.fetchone()
     if row is None:
         return JSONResponse({"detail": "not found"}, status_code=404)
+    with _owners_lock:
+        owner = _owners.get(order_id, "demo-token")
+    if owner != token and not _flag("BUG_IDOR"):
+        return JSONResponse({"detail": "forbidden"}, status_code=403)
     return OrderOut(id=int(row[0]), status=str(row[1]))

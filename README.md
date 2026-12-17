@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: Phase 7 (scale and hardening) is in the tree.** Jobs can run through Redis Streams on separate workers. Suites can namespace test data, flaky scenarios are labeled, and production suites must be read-only. Phase 6 gitwatch stays in place.
+> **Status: Phase 8 (extensions) is in the tree.** Schemathesis fuzzes a service, contract checks flag breaking OpenAPI and AsyncAPI diffs, failure injection stops a container and restores it, and security checks cover missing auth, IDOR, and mass assignment. Slack is notified when `QA_MCP_SLACK_WEBHOOK` is set. Phase 7 scale and hardening stays in place.
 > Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
 
 ## Core idea

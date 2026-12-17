@@ -10,15 +10,19 @@ from qa_mcp.secrets.logging import configure_logging
 from qa_mcp.server import (
     arm_watchers,
     cancel_run,
+    check_contracts,
     check_secrets,
     collect_changes,
     describe_endpoint,
     docker_health,
     docker_logs,
     health,
+    inject_failure,
     list_endpoints,
     load_openapi,
     run_scenario,
+    run_schemathesis,
+    run_security_checks,
     run_status,
     run_step,
     start_run,
@@ -102,6 +106,24 @@ body:
     outputs.append(await collect_changes("missing"))
     outputs.append(await docker_logs("no-such-container", "0"))
     outputs.append(await docker_health("no-such-container"))
+    outputs.append(
+        check_contracts(
+            "asyncapi: '2.6.0'\nchannels: {}\n",
+            "asyncapi: '2.6.0'\nchannels: {}\n",
+            "asyncapi",
+            "payment-svc",
+        )
+    )
+    outputs.append(await run_security_checks("order-svc", str(env_path)))
+    outputs.append(await run_schemathesis("order-svc", str(env_path), 1, "all", "/orders"))
+    prod = tmp_path / "prod.yaml"
+    prod.write_text(
+        env_path.read_text(encoding="utf-8") + "is_production: true\n",
+        encoding="utf-8",
+    )
+    outputs.append(
+        await inject_failure(str(prod), "testbed-payment-svc-1", "stop", "1s", approved_by=SECRET)
+    )
 
     blob = json.dumps(outputs) + logs.getvalue()
     assert SECRET not in blob

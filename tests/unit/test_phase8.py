@@ -1,0 +1,233 @@
+import asyncio
+import subprocess
+from pathlib import Path
+
+import httpx
+import pytest
+import respx
+
+from qa_mcp.config.models import ChaosHook, Environment, Scenario, Step
+from qa_mcp.ext.contracts import check_contracts, consumers_of
+from qa_mcp.ext.inject import inject_failure
+from qa_mcp.ext.notify import notify_run
+from qa_mcp.ext.security import run_security_checks
+from qa_mcp.runner.models import Failure
+from qa_mcp.runner.scenario import execute_scenario
+from qa_mcp.secrets.resolver import SecretResolver
+from qa_mcp.watchers.mysql import MysqlBinlogWatcher, row_event
+
+OLD_ASYNC = """
+asyncapi: '2.6.0'
+channels:
+  order.created:
+    publish:
+      message:
+        payload:
+          type: object
+          required: [id, qty]
+          properties:
+            id: {type: integer}
+            qty: {type: integer}
+"""
+
+NEW_ASYNC = """
+asyncapi: '2.6.0'
+channels:
+  order.created:
+    publish:
+      message:
+        payload:
+          type: object
+          required: [qty]
+          properties:
+            qty: {type: integer}
+"""
+
+
+def test_failure_kinds_cover_extensions() -> None:
+    for kind in ("fuzz", "contract", "security"):
+        Failure(kind=kind, detail="x")
+
+
+def test_removed_required_field_breaks_payment() -> None:
+    result = check_contracts(OLD_ASYNC, NEW_ASYNC, "asyncapi", "payment-svc")
+    assert result["ok"] is False
+    failures = result["failures"]
+    assert isinstance(failures, list)
+    assert any("id" in item["detail"] and "payment-svc" in item["detail"] for item in failures)
+    names = consumers_of(
+        "order.created",
+        {
+            "services": {
+                "payment-svc": {"consumes": ["order.created"]},
+                "order-svc": {"consumes": []},
+            }
+        },
+    )
+    assert names == ["payment-svc"]
+
+
+def test_removed_openapi_path_is_breaking() -> None:
+    old = "openapi: 3.0.0\npaths:\n  /orders:\n    post: {}\n"
+    new = "openapi: 3.0.0\npaths: {}\n"
+    result = check_contracts(old, new, "openapi", "checkout")
+    assert result["ok"] is False
+    failures = result["failures"]
+    assert isinstance(failures, list)
+    assert "removed path /orders" in failures[0]["detail"]
+
+
+def test_mysql_row_events_round_trip() -> None:
+    watcher = MysqlBinlogWatcher()
+
+    async def _run() -> list[str]:
+        cursor = await watcher.arm(["orders"])
+        watcher.push(row_event("orders", None, {"id": 1}))
+        watcher.push(row_event("payments", None, {"id": 2}))
+        from datetime import UTC, datetime
+
+        events = await watcher.collect(cursor, datetime.now(UTC))
+        await watcher.close()
+        return [event.op + " " + event.entity for event in events]
+
+    assert asyncio.run(_run()) == ["INSERT orders"]
+
+
+async def test_notify_is_a_noop_without_a_webhook(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("QA_MCP_SLACK_WEBHOOK", raising=False)
+    assert await notify_run("run", "passed", "reports/run/report.md") == {"posted": False}
+
+
+async def test_notify_posts_the_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QA_MCP_SLACK_WEBHOOK", "http://slack.test/hook")
+    with respx.mock:
+        route = respx.post("http://slack.test/hook").mock(return_value=httpx.Response(200))
+        result = await notify_run("run", "failed", "reports/run/report.md")
+    assert result["posted"] is True
+    assert route.called
+
+
+async def test_security_check_flags_idor(tmp_path: Path) -> None:
+    env = tmp_path / "env.yaml"
+    env.write_text(
+        "name: sec\nbase_urls: {order-svc: http://sec.test}\nconnections: {}\n",
+        encoding="utf-8",
+    )
+    owners: dict[int, str] = {}
+
+    def login(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content)
+        return httpx.Response(200, json={"access_token": f"user-{body['username']}"})
+
+    def create(request: httpx.Request) -> httpx.Response:
+        import json
+
+        body = json.loads(request.content)
+        if int(body.get("qty", 1)) < 1:
+            return httpx.Response(422, json={"detail": "qty must be at least 1"})
+        order_id = len(owners) + 1
+        owners[order_id] = request.headers["authorization"]
+        return httpx.Response(201, json={"id": order_id, "status": "created"})
+
+    def fetch(request: httpx.Request) -> httpx.Response:
+        if "authorization" not in request.headers:
+            return httpx.Response(401, json={"detail": "unauthorized"})
+        order_id = int(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200, json={"id": order_id, "status": "created"})
+
+    with respx.mock:
+        respx.post("http://sec.test/auth/login").mock(side_effect=login)
+        respx.post("http://sec.test/orders").mock(side_effect=create)
+        respx.get(url__regex=r"http://sec\.test/orders/\d+").mock(side_effect=fetch)
+        result = await run_security_checks("order-svc", str(env))
+    checks = {item["check"] for item in result["failures"]}
+    assert "idor" in checks
+    assert "missing_auth" not in checks
+    assert "mass_assignment" not in checks
+
+
+def _completed(returncode: int = 0) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(args=["docker"], returncode=returncode, stdout="", stderr="")
+
+
+async def test_inject_refuses_production(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env = tmp_path / "prod.yaml"
+    env.write_text(
+        "name: prod\nis_production: true\n"
+        "base_urls: {order-svc: http://order.test}\nconnections: {}\n",
+        encoding="utf-8",
+    )
+
+    def boom(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise AssertionError("docker was called")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    with pytest.raises(PermissionError, match="production"):
+        await inject_failure(str(env), "pay", "stop", "1s", approved_by="qa")
+
+
+async def test_inject_restores_after_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = tmp_path / "local.yaml"
+    env.write_text(
+        "name: local\nbase_urls: {order-svc: http://order.test}\nconnections: {}\n",
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    def fake_run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        return _completed()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr("qa_mcp.ext.inject._arm_watchdog", lambda *_args: None)
+    task = asyncio.create_task(inject_failure(str(env), "box", "stop", "30s", approved_by="qa"))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert ["docker", "stop", "box"] in calls
+    assert ["docker", "start", "box"] in calls
+
+
+async def test_network_delay_reports_missing_tc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = tmp_path / "local.yaml"
+    env.write_text(
+        "name: local\nbase_urls: {order-svc: http://order.test}\nconnections: {}\n",
+        encoding="utf-8",
+    )
+
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return _completed(returncode=1)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="tc"):
+        await inject_failure(str(env), "box", "network_delay", "1s", approved_by="qa")
+
+
+async def test_chaos_hook_refuses_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise AssertionError("docker was called")
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    environment = Environment(
+        name="prod",
+        base_urls={"order-svc": "http://order.test"},
+        connections={},
+        is_production=True,
+    )
+    scenario = Scenario(
+        scenario="chaos",
+        steps=[Step(name="buy", call="GET /health", service="order-svc")],
+        chaos=ChaosHook(
+            at_step="buy", container="pay", action="stop", duration="1s", approved_by="qa"
+        ),
+    )
+    result = await execute_scenario(scenario, environment, SecretResolver())
+    assert result.ok is False
+    assert "production" in result.steps[0].failures[0].detail

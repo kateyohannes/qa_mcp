@@ -6,7 +6,18 @@ from pydantic import BaseModel, Field
 
 
 class Failure(BaseModel):
-    kind: Literal["status", "schema", "json", "latency", "extract", "error", "effect"]
+    kind: Literal[
+        "status",
+        "schema",
+        "json",
+        "latency",
+        "extract",
+        "error",
+        "effect",
+        "fuzz",
+        "contract",
+        "security",
+    ]
     detail: str
 
 

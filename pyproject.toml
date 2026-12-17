@@ -36,6 +36,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "pyyaml",
     "redis>=5",
+    "schemathesis>=4.36.3",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog",
     "typer>=0.29.4",
@@ -70,7 +71,7 @@ files = ["src", "scripts"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb"]
+module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb", "schemathesis", "schemathesis.*"]
 ignore_missing_imports = true
 
 [dependency-groups]

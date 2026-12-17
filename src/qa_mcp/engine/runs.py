@@ -132,6 +132,7 @@ class Engine:
 
         if not isinstance(load, LoadTest):
             await self.store.set_status(run_id, "error", finished=True)
+            await self._notify(run_id, "error")
             return
         await self.store.set_status(run_id, "running")
         try:
@@ -139,8 +140,11 @@ class Engine:
         except Exception as exc:
             await self.store.update_totals(run_id, error=str(exc)[:500])
             await self.store.set_status(run_id, "error", finished=True)
+            await self._notify(run_id, "error")
             return
-        await self.store.set_status(run_id, "passed" if ok else "failed", finished=True)
+        final = "passed" if ok else "failed"
+        await self.store.set_status(run_id, final, finished=True)
+        await self._notify(run_id, final)
 
     async def wait(self, run_id: str) -> None:
         drive = self._drives.get(run_id)
@@ -207,6 +211,7 @@ class Engine:
             await queue.join()
         except Exception:
             await self.store.set_status(run_id, "error", finished=True)
+            await self._notify(run_id, "error")
             raise
         finally:
             for worker in workers:
@@ -223,6 +228,7 @@ class Engine:
             final = "passed"
         await self.store.set_status(run_id, final, finished=True)
         await self._write_reports(run_id)
+        await self._notify(run_id, final)
 
     async def _worker(
         self,
@@ -407,6 +413,14 @@ class Engine:
         for row in rows:
             pairs.append((row, await self.store.steps_for(row["id"])))
         return pairs
+
+    async def _notify(self, run_id: str, status: str) -> None:
+        try:
+            from qa_mcp.ext.notify import notify_run
+
+            await notify_run(run_id, status, f"reports/{run_id}/report.md")
+        except Exception:
+            return
 
     async def _write_reports(self, run_id: str) -> None:
         run = await self.store.get_run(run_id)

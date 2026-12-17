@@ -26,6 +26,10 @@ from qa_mcp.discovery.introspect import list_topics as read_topics
 from qa_mcp.discovery.introspect import list_vault_paths as read_vault_paths
 from qa_mcp.discovery.scan import scan_repo as read_repo
 from qa_mcp.engine.runs import get_engine
+from qa_mcp.ext.contracts import check_contracts as read_contracts
+from qa_mcp.ext.fuzz import run_schemathesis as run_fuzz
+from qa_mcp.ext.inject import inject_failure as inject_container_failure
+from qa_mcp.ext.security import run_security_checks as run_security
 from qa_mcp.gitwatch.drift import check_drift as read_drift
 from qa_mcp.gitwatch.patch import apply_map_patch as commit_map_patch
 from qa_mcp.gitwatch.patch import propose_map_patch as store_map_patch
@@ -449,6 +453,51 @@ async def docker_logs(
 async def docker_health(container: str) -> dict[str, str]:
     """Return a container's Docker health status."""
     return await read_docker_health(container)
+
+
+@mcp.tool()
+@guarded
+async def run_schemathesis(
+    service: str,
+    env: str,
+    max_examples: int = 50,
+    checks: str = "all",
+    path: str | None = None,
+) -> dict[str, Any]:
+    """Fuzz a service from its OpenAPI document. Failures use kind fuzz."""
+    return await run_fuzz(service, env, max_examples, checks, path)
+
+
+@mcp.tool()
+@guarded
+def check_contracts(
+    old_text: str,
+    new_text: str,
+    kind: str = "asyncapi",
+    consumer: str = "",
+) -> dict[str, object]:
+    """Report breaking OpenAPI or AsyncAPI changes. Name the consumer when one is known."""
+    return read_contracts(old_text, new_text, kind, consumer)
+
+
+@mcp.tool()
+@guarded
+async def inject_failure(
+    env: str,
+    container: str,
+    action: str,
+    duration: str,
+    approved_by: str = "",
+) -> dict[str, object]:
+    """Stop, pause, restart, or delay a container, then restore it. Refused on production."""
+    return await inject_container_failure(env, container, action, duration, approved_by)
+
+
+@mcp.tool()
+@guarded
+async def run_security_checks(service: str, env: str) -> dict[str, Any]:
+    """Check missing auth, IDOR, mass assignment, and verbose errors."""
+    return await run_security(service, env)
 
 
 def load_scenario_from_step(step: Step, variables: dict[str, Any]) -> Scenario:

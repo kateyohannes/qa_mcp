@@ -24,6 +24,8 @@ BUGS = [
     "BUG_SLOW_MS",
     "BUG_PAYMENT_NO_CONSUME",
     "BUG_DLQ",
+    "BUG_500_ON_NEGATIVE_QTY",
+    "BUG_IDOR",
 ]
 
 CASES = [

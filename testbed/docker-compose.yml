@@ -110,6 +110,8 @@ services:
       BUG_NO_REDIS_DECR: ${BUG_NO_REDIS_DECR:-0}
       BUG_ERROR_LOG: ${BUG_ERROR_LOG:-0}
       BUG_SLOW_MS: ${BUG_SLOW_MS:-0}
+      BUG_500_ON_NEGATIVE_QTY: ${BUG_500_ON_NEGATIVE_QTY:-0}
+      BUG_IDOR: ${BUG_IDOR:-0}
     ports: ["8001:8000"]
     depends_on:
       postgres:

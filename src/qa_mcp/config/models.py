@@ -94,6 +94,14 @@ class Step(Strict):
     expect: Expect = Field(default_factory=_empty_expect)
 
 
+class ChaosHook(Strict):
+    at_step: str
+    container: str
+    action: Literal["stop", "pause", "restart", "network_delay"]
+    duration: str = "5s"
+    approved_by: str = ""
+
+
 class Scenario(Strict):
     scenario: str
     tags: list[str] = Field(default_factory=list)
@@ -101,6 +109,7 @@ class Scenario(Strict):
     steps: list[Step]
     teardown: list[Step] = Field(default_factory=list)
     continue_on_failure: bool = False
+    chaos: ChaosHook | None = None
 
 
 class ServiceEntry(Strict):

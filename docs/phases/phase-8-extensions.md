@@ -74,8 +74,10 @@ The AI analysis link is added once it's written.
 
 ## Confirm for every extension
 
-- [ ] It has a known-defect test in the test bed that it catches
-- [ ] Its output uses the standard `Failure` / evidence model (so grouping and analysis work unchanged)
-- [ ] Added to the redaction leak test
-- [ ] Guarded on production where it changes state
-- [ ] Docs updated (this file + the tool catalog in `09-build-plan.md`)
+- [x] 8.1–8.4 have a known-defect test. Schemathesis finds `BUG_500_ON_NEGATIVE_QTY`. `check_contracts` flags a removed `order.created` field for payment-svc. Stopping payment-svc during a purchase recovers; `BUG_DLQ` does not write the payment. `run_security_checks` finds `BUG_IDOR`.
+- [x] Failures use kinds `fuzz`, `contract`, and `security`. Fuzz curls are redacted and written to `reports/fuzz`.
+- [x] `run_schemathesis`, `check_contracts`, `inject_failure`, and `run_security_checks` are in the redaction leak test.
+- [x] `inject_failure` requires `approved_by`, refuses `is_production`, and restores the container in a finally block plus a watchdog. `network_delay` errors when `tc` is missing.
+- [x] Tool catalog in `09-build-plan.md` already lists the four tools.
+- [ ] 8.5 is an in-memory MySQL binlog adapter only. The test bed has no MySQL, so there is no bug-matrix row and RabbitMQ is not implemented.
+- [x] 8.6 posts a run summary when `QA_MCP_SLACK_WEBHOOK` is set. Telegram and email are not implemented.

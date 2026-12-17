@@ -309,6 +309,18 @@
       "default": false,
       "title": "Continue On Failure",
       "type": "boolean"
+    },
+    "chaos": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at_step": {"type": "string"},
+        "container": {"type": "string"},
+        "action": {"type": "string", "enum": ["stop", "pause", "restart", "network_delay"]},
+        "duration": {"type": "string"},
+        "approved_by": {"type": "string"}
+      },
+      "required": ["at_step", "container", "action"]
     }
   },
   "required": [

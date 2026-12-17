@@ -34,7 +34,32 @@ async def execute_scenario(
     async with client() as http:
         try:
             for step in scenario.steps:
-                result = await _one(step, environment, context, http, secret, resolver)
+                restore = None
+                if scenario.chaos is not None and step.name == scenario.chaos.at_step:
+                    from qa_mcp.ext.inject import begin_outage
+
+                    try:
+                        restore = await begin_outage(environment, scenario.chaos)
+                    except PermissionError as exc:
+                        steps.append(
+                            StepResult(
+                                name=step.name,
+                                ok=False,
+                                failures=[Failure(kind="error", detail=str(exc))],
+                                request=RedactedRequest(
+                                    method="CHAOS", url=scenario.chaos.container
+                                ),
+                            )
+                        )
+                        ok = False
+                        if not scenario.continue_on_failure:
+                            break
+                        continue
+                try:
+                    result = await _one(step, environment, context, http, secret, resolver)
+                finally:
+                    if restore is not None:
+                        await restore()
                 steps.append(result)
                 if not result.ok:
                     ok = False
