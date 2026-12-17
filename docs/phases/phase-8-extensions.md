@@ -74,7 +74,7 @@ The AI analysis link is added once it's written.
 
 ## Confirm for every extension
 
-- [x] 8.1–8.4 have a known-defect test. Schemathesis finds `BUG_500_ON_NEGATIVE_QTY`. `check_contracts` flags a removed `order.created` field for payment-svc. Stopping payment-svc during a purchase recovers; `BUG_DLQ` does not write the payment. `run_security_checks` finds `BUG_IDOR`.
+- [x] 8.1–8.4 have a known-defect test. Schemathesis finds `BUG_500_ON_NEGATIVE_QTY`. `check_contracts` flags a removed `order.created` field for payment-svc, and gitwatch attaches that finding to `auto_asyncapi` / `auto_openapi` changes. Stopping payment-svc during a purchase recovers; `BUG_DLQ` does not write the payment. `run_security_checks` finds `BUG_IDOR`.
 - [x] Failures use kinds `fuzz`, `contract`, and `security`. Fuzz curls are redacted and written to `reports/fuzz`.
 - [x] `run_schemathesis`, `check_contracts`, `inject_failure`, and `run_security_checks` are in the redaction leak test.
 - [x] `inject_failure` requires `approved_by`, refuses `is_production`, and restores the container in a finally block plus a watchdog. `network_delay` errors when `tc` is missing.

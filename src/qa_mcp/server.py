@@ -17,6 +17,7 @@ from qa_mcp.analysis.evidence import (
     service_map_view,
     write_analysis,
 )
+from qa_mcp.analysis.flaky import attach_flaky
 from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Scenario, Step
 from qa_mcp.config.validate import validate_scenario_text, validate_service_map_text
@@ -207,7 +208,10 @@ async def get_run_summary(run_id: str) -> dict[str, Any]:
 @guarded
 async def get_failure_groups(run_id: str) -> dict[str, Any]:
     """Failure groups for a run: title, count, and a sample of scenarios. At most 50."""
-    return bound_groups(load_groups(run_id), run_id)
+    engine = get_engine()
+    await engine._ensure()
+    groups = await attach_flaky(engine.store, run_id, load_groups(run_id))
+    return bound_groups(groups, run_id)
 
 
 @mcp.tool()

@@ -10,6 +10,7 @@ import yaml
 
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.discovery.scan import wiring_regexes
+from qa_mcp.ext.contracts import asyncapi_breaking, openapi_breaking
 from qa_mcp.paths import project_root
 
 _BRACE = re.compile(r"\{([^{}]+)\}")
@@ -30,7 +31,7 @@ def classify_range(repo: Path, service_map: ServiceMap, old: str, new: str) -> l
             owners = _unique(owners + _owners(service_map, str(change["old_path"])))
         hunk = _hunk(repo, old, new, path)
         action = _action(path, hunk)
-        detail = _auto_detail(repo, old, new, path, action)
+        detail = _auto_detail(repo, old, new, path, action, service_map)
         for owner in owners or ["_unmapped"]:
             by_service.setdefault(owner, []).append(
                 {**change, "action": action, "hunk": hunk, "detail": detail}
@@ -177,9 +178,15 @@ def _rules() -> list[dict[str, Any]]:
     return [item for item in loaded if isinstance(item, dict)]
 
 
-def _auto_detail(repo: Path, old: str, new: str, path: str, action: str) -> dict[str, Any]:
+def _auto_detail(
+    repo: Path, old: str, new: str, path: str, action: str, service_map: ServiceMap
+) -> dict[str, Any]:
     if action == "auto_openapi":
-        return endpoint_diff(_show(repo, old, path), _show(repo, new, path))
+        old_text = _show(repo, old, path)
+        new_text = _show(repo, new, path)
+        detail = endpoint_diff(old_text, new_text)
+        detail["breaking"] = openapi_breaking(_document(old_text), _document(new_text))
+        return detail
     if action == "auto_migration":
         return migration_tables(_show(repo, new, path))
     if action == "auto_infra":
@@ -187,8 +194,37 @@ def _auto_detail(repo: Path, old: str, new: str, path: str, action: str) -> dict
     if action == "auto_env_names":
         return env_names(_show(repo, old, path), _show(repo, new, path))
     if action == "auto_asyncapi":
-        return {"file": path}
+        breaks = asyncapi_breaking(
+            _document(_show(repo, old, path)), _document(_show(repo, new, path))
+        )
+        return {"file": path, "breaking": breaks, "consumers": _consumers(service_map, breaks)}
     return {}
+
+
+def _document(text: str) -> dict[str, Any]:
+    if not text.strip():
+        return {}
+    try:
+        loaded = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _consumers(service_map: ServiceMap, breaks: list[str]) -> list[str]:
+    channels = {_channel(item) for item in breaks}
+    names: list[str] = []
+    for channel in sorted(channels):
+        for name, entry in service_map.services.items():
+            if channel in entry.consumes and name not in names:
+                names.append(name)
+    return names
+
+
+def _channel(finding: str) -> str:
+    if finding.startswith("removed channel "):
+        return finding.removeprefix("removed channel ").split(" ", 1)[0]
+    return finding.split(" ", 1)[0]
 
 
 def _name_status(repo: Path, old: str, new: str) -> list[dict[str, str]]:

@@ -6,15 +6,19 @@ import httpx
 import pytest
 import respx
 
-from qa_mcp.config.models import ChaosHook, Environment, Scenario, Step
+from qa_mcp.analysis.flaky import attach_flaky
+from qa_mcp.config.models import ChaosHook, Environment, Scenario, ServiceEntry, ServiceMap, Step
 from qa_mcp.ext.contracts import check_contracts, consumers_of
 from qa_mcp.ext.inject import inject_failure
 from qa_mcp.ext.notify import notify_run
 from qa_mcp.ext.security import run_security_checks
+from qa_mcp.gitwatch.classify import classify_range
 from qa_mcp.runner.models import Failure
 from qa_mcp.runner.scenario import execute_scenario
 from qa_mcp.secrets.resolver import SecretResolver
+from qa_mcp.store.db import Store
 from qa_mcp.watchers.mysql import MysqlBinlogWatcher, row_event
+from tests.fixtures.repo_factory import _branch, _commit, _git, _write
 
 OLD_ASYNC = """
 asyncapi: '2.6.0'
@@ -231,3 +235,65 @@ async def test_chaos_hook_refuses_production(monkeypatch: pytest.MonkeyPatch) ->
     result = await execute_scenario(scenario, environment, SecretResolver())
     assert result.ok is False
     assert "production" in result.steps[0].failures[0].detail
+
+
+def test_gitwatch_names_the_consumer_of_a_breaking_event(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _write(repo, "services/order/asyncapi.yaml", OLD_ASYNC)
+    _write(
+        repo,
+        "services/order/openapi.yaml",
+        "openapi: 3.0.0\npaths:\n  /orders:\n    get: {summary: list}\n",
+    )
+    base = _commit(repo, "base")
+    broken = _branch(repo, "event", base, "services/order/asyncapi.yaml", NEW_ASYNC)
+    removed = _branch(
+        repo, "http", base, "services/order/openapi.yaml", "openapi: 3.0.0\npaths: {}\n"
+    )
+    service_map = ServiceMap(
+        services={
+            "order-svc": ServiceEntry(paths=["services/order/**"], publishes=["order.created"]),
+            "payment-svc": ServiceEntry(paths=["services/payment/**"], consumes=["order.created"]),
+        }
+    )
+    event = classify_range(repo, service_map, base, broken)
+    detail = event[0]["auto_changes"][0]["detail"]
+    assert any("id" in item for item in detail["breaking"])
+    assert detail["consumers"] == ["payment-svc"]
+    http = classify_range(repo, service_map, base, removed)
+    assert http[0]["auto_changes"][0]["detail"]["breaking"] == ["removed path /orders"]
+
+
+async def test_failure_groups_pick_up_flaky_history(tmp_path: Path) -> None:
+    store = Store(f"sqlite+aiosqlite:///{tmp_path / 'qa.db'}")
+    await store.init()
+    await store.create_run(
+        "run", suite="s", env="local", total=2, triggered_by="test", git_sha="abc"
+    )
+    await store.add_scenario(
+        scenario_id="run:0",
+        run_id="run",
+        scenario="buy",
+        ok=True,
+        duration_ms=1,
+        worker="w",
+        error=None,
+        steps=[],
+    )
+    await store.add_scenario(
+        scenario_id="run:1",
+        run_id="run",
+        scenario="buy",
+        ok=False,
+        duration_ms=1,
+        worker="w",
+        error="failed",
+        steps=[],
+    )
+    groups = await attach_flaky(
+        store, "run", [{"group_id": "g", "title": "buy", "count": 1, "scenarios": ["buy"]}]
+    )
+    assert groups[0]["flaky"] is True
+    assert groups[0]["flip_rate"] == 0.5

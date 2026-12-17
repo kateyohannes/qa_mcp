@@ -18,6 +18,26 @@ def flaky_label(rows: list[tuple[bool, str]]) -> dict[str, Any] | None:
     return None
 
 
+async def attach_flaky(
+    store: Any, run_id: str, groups: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Label groups from the last 20 results of each scenario on this run's environment."""
+    try:
+        run = await store.get_run(run_id)
+    except KeyError:
+        return label_groups(groups, {})
+    env = str(run.get("env") or "")
+    labels: dict[str, dict[str, Any]] = {}
+    names = {
+        name for group in groups for name in (group.get("scenarios") or []) if isinstance(name, str)
+    }
+    for name in names:
+        found = flaky_label(await store.recent_history(name, env))
+        if found is not None:
+            labels[name] = found
+    return label_groups(groups, labels)
+
+
 def label_groups(
     groups: list[dict[str, Any]], labels: dict[str, dict[str, Any]]
 ) -> list[dict[str, Any]]:
