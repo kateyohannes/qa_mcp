@@ -1,0 +1,355 @@
+"""Start, watch, and cancel suite runs. start() returns as soon as the jobs are queued."""
+
+import asyncio
+import contextlib
+import subprocess
+import uuid
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from qa_mcp.config.load import load_environment, load_scenario
+from qa_mcp.config.models import Environment, Scenario
+from qa_mcp.engine.queue import InProcessQueue, Job
+from qa_mcp.engine.suite import SuiteSpec, expand_suite, load_suite, parse_duration
+from qa_mcp.paths import project_root
+from qa_mcp.reports.render import summary_markdown, write_reports
+from qa_mcp.runner.models import ScenarioResult
+from qa_mcp.runner.scenario import execute_scenario
+from qa_mcp.secrets.redact import REDACTOR
+from qa_mcp.secrets.resolver import SecretResolver
+from qa_mcp.spec.openapi import load_openapi
+from qa_mcp.store.db import Store
+
+Runner = Callable[[Scenario, Environment, SecretResolver], Awaitable[ScenarioResult]]
+
+
+class Engine:
+    def __init__(self, store: Store, runner: Runner = execute_scenario) -> None:
+        self.store = store
+        self.runner = runner
+        self._cancel: set[str] = set()
+        self._tasks: dict[str, set[asyncio.Task[Any]]] = defaultdict(set)
+        self._drives: dict[str, asyncio.Task[None]] = {}
+        self._queues: dict[str, InProcessQueue] = {}
+        self._semaphores: dict[str, asyncio.Semaphore] = {}
+        self._ready = False
+
+    async def start(self, suite_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
+        await self._ensure()
+        spec, suite_path = load_suite(suite_name)
+        paths = expand_suite(spec, suite_path)
+        environment = load_environment(env_name)
+        self._refuse_production(spec, environment)
+        if self.runner is execute_scenario:
+            for service, base in environment.base_urls.items():
+                load_openapi(service, f"{base.rstrip('/')}/openapi.json")
+        run_id = uuid.uuid4().hex
+        await self.store.create_run(
+            run_id,
+            suite=spec.suite,
+            env=environment.name,
+            total=len(paths),
+            triggered_by=triggered_by,
+            git_sha=_git_sha(),
+        )
+        queue = InProcessQueue()
+        for index, path in enumerate(paths):
+            await queue.put(Job(run_id=run_id, scenario_path=str(path), index=index))
+        self._queues[run_id] = queue
+        self._drives[run_id] = asyncio.create_task(
+            self._drive(run_id, spec, environment, queue), name=f"run-{run_id}"
+        )
+        return {"run_id": run_id, "scenarios": len(paths)}
+
+    async def wait(self, run_id: str) -> None:
+        drive = self._drives.get(run_id)
+        if drive is not None:
+            with contextlib.suppress(asyncio.CancelledError):
+                await drive
+
+    async def status(
+        self,
+        run_id: str,
+        wait_seconds: float = 0,
+        on_progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> dict[str, Any]:
+        await self._ensure()
+        snapshot = await self._snapshot(run_id)
+        if on_progress is not None:
+            await on_progress(snapshot)
+        if wait_seconds <= 0:
+            return snapshot
+        deadline = asyncio.get_running_loop().time() + wait_seconds
+        seen = snapshot["done"]
+        while asyncio.get_running_loop().time() < deadline:
+            if snapshot["status"] not in {"queued", "running"} or snapshot["done"] != seen:
+                break
+            await asyncio.sleep(0.05)
+            snapshot = await self._snapshot(run_id)
+            if on_progress is not None:
+                await on_progress(snapshot)
+        return snapshot
+
+    async def cancel(self, run_id: str) -> dict[str, Any]:
+        await self._ensure()
+        self._cancel.add(run_id)
+        for task in list(self._tasks.get(run_id, ())):
+            task.cancel()
+        await self.store.set_status(run_id, "cancelled")
+        return {"run_id": run_id, "status": "cancelled"}
+
+    async def report_payload(self, run_id: str) -> dict[str, Any]:
+        await self._ensure()
+        run = await self.store.get_run(run_id)
+        pairs = await self._pairs(run_id)
+        from qa_mcp.reports.render import build_payload
+
+        return build_payload(run, pairs)
+
+    async def summary(self, run_id: str) -> str:
+        payload = await self.report_payload(run_id)
+        return summary_markdown(payload)
+
+    async def _drive(
+        self,
+        run_id: str,
+        spec: SuiteSpec,
+        environment: Environment,
+        queue: InProcessQueue,
+    ) -> None:
+        await self.store.set_status(run_id, "running")
+        workers = [
+            asyncio.create_task(self._worker(run_id, environment, spec, queue, index))
+            for index in range(max(1, spec.concurrency))
+        ]
+        try:
+            await queue.join()
+        except Exception:
+            await self.store.set_status(run_id, "error", finished=True)
+            raise
+        finally:
+            for worker in workers:
+                worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+        run = await self.store.get_run(run_id)
+        rows = await self.store.scenarios(run_id)
+        failed = sum(1 for row in rows if not row["ok"])
+        if run_id in self._cancel or run["status"] == "cancelled":
+            final = "cancelled"
+        elif failed:
+            final = "failed"
+        else:
+            final = "passed"
+        await self.store.set_status(run_id, final, finished=True)
+        await self._write_reports(run_id)
+
+    async def _worker(
+        self,
+        run_id: str,
+        environment: Environment,
+        spec: SuiteSpec,
+        queue: InProcessQueue,
+        index: int,
+    ) -> None:
+        timeout = parse_duration(spec.timeout_per_scenario)
+        while True:
+            job = await queue.get()
+            try:
+                if job.run_id in self._cancel:
+                    await self._store_outcome(
+                        job, worker=f"worker-{index}", ok=False, error="cancelled", steps=[]
+                    )
+                    continue
+                await self._run_job(job, environment, timeout, f"worker-{index}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                await self._store_outcome(
+                    job, worker=f"worker-{index}", ok=False, error=str(exc), steps=[]
+                )
+            finally:
+                await queue.ack(job)
+
+    async def _run_job(
+        self, job: Job, environment: Environment, limit_s: float, worker: str
+    ) -> None:
+        scenario = load_scenario(job.scenario_path)
+        task: asyncio.Task[Any] = asyncio.create_task(
+            self._limited(scenario, environment), name=f"scenario-{job.index}"
+        )
+        self._tasks[job.run_id].add(task)
+        try:
+            async with asyncio.timeout(limit_s):
+                result = await task
+        except TimeoutError:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            await self._store_outcome(job, worker=worker, ok=False, error="timeout", steps=[])
+            return
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise
+            await self._store_outcome(job, worker=worker, ok=False, error="cancelled", steps=[])
+            return
+        finally:
+            self._tasks[job.run_id].discard(task)
+        dumped = REDACTOR.scrub(result.model_dump(mode="json"))
+        steps = dumped["steps"] if isinstance(dumped, dict) else []
+        error = None if result.ok else _first_error(steps)
+        await self._store_outcome(
+            job,
+            worker=worker,
+            ok=bool(result.ok),
+            error=None if result.ok else str(error or "failed"),
+            steps=steps if isinstance(steps, list) else [],
+            duration_ms=result.duration_ms,
+        )
+
+    async def _limited(self, scenario: Scenario, environment: Environment) -> ScenarioResult:
+        names = sorted(
+            {
+                step.service
+                for step in [*scenario.steps, *scenario.teardown]
+                if step.service and step.service in environment.concurrency_per_service
+            }
+        )
+        semaphores = [
+            self._semaphore(name, environment.concurrency_per_service[name]) for name in names
+        ]
+        for semaphore in semaphores:
+            await semaphore.acquire()
+        try:
+            return await self.runner(scenario, environment, SecretResolver())
+        finally:
+            for semaphore in reversed(semaphores):
+                semaphore.release()
+
+    def _semaphore(self, name: str, limit: int) -> asyncio.Semaphore:
+        semaphore = self._semaphores.get(name)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(limit)
+            self._semaphores[name] = semaphore
+        return semaphore
+
+    async def _store_outcome(
+        self,
+        job: Job,
+        *,
+        worker: str,
+        ok: bool,
+        error: str | None,
+        steps: list[Any],
+        duration_ms: float = 0,
+    ) -> None:
+        scenario_name = Path(job.scenario_path).stem
+        try:
+            scenario_name = load_scenario(job.scenario_path).scenario
+        except Exception:
+            pass
+        await self.store.add_scenario(
+            scenario_id=f"{job.run_id}:{job.index}",
+            run_id=job.run_id,
+            scenario=scenario_name,
+            ok=ok,
+            duration_ms=duration_ms,
+            worker=worker,
+            error=error,
+            steps=steps,
+        )
+
+    async def _snapshot(self, run_id: str) -> dict[str, Any]:
+        run = await self.store.get_run(run_id)
+        rows = await self.store.scenarios(run_id)
+        total = int((run["totals"] or {}).get("total") or 0)
+        done = len(rows)
+        passed = sum(1 for row in rows if row["ok"])
+        failed = done - passed
+        started = run["started_at"]
+        elapsed = 0.0
+        if isinstance(started, datetime):
+            elapsed = (datetime.now(UTC) - started).total_seconds()
+        eta = None
+        if done and total > done:
+            eta = round(elapsed / done * (total - done), 3)
+        return {
+            "run_id": run_id,
+            "status": run["status"],
+            "total": total,
+            "done": done,
+            "passed": passed,
+            "failed": failed,
+            "remaining": max(0, total - done),
+            "elapsed_s": round(elapsed, 3),
+            "eta_s": eta,
+        }
+
+    async def _pairs(self, run_id: str) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+        rows = await self.store.scenarios(run_id)
+        pairs: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+        for row in rows:
+            pairs.append((row, await self.store.steps_for(row["id"])))
+        return pairs
+
+    async def _write_reports(self, run_id: str) -> None:
+        run = await self.store.get_run(run_id)
+        pairs = await self._pairs(run_id)
+        directory = project_root() / "reports" / run_id
+        written = write_reports(directory, run, pairs)
+        for kind, path in written.items():
+            await self.store.add_artifact(f"{run_id}:{kind}", run_id, kind, str(path))
+
+    async def _ensure(self) -> None:
+        if not self._ready:
+            await self.store.init()
+            self._ready = True
+
+    @staticmethod
+    def _refuse_production(spec: SuiteSpec, environment: Environment) -> None:
+        if environment.is_production and not (spec.allow_production and spec.read_only):
+            raise PermissionError(
+                f"environment {environment.name!r} is production; "
+                "the suite must set allow_production and read_only"
+            )
+
+
+def _first_error(steps: object) -> str | None:
+    if not isinstance(steps, list):
+        return None
+    for step in steps:
+        if not isinstance(step, dict) or step.get("ok"):
+            continue
+        failures = step.get("failures") or []
+        if isinstance(failures, list) and failures:
+            first = failures[0]
+            if isinstance(first, dict):
+                return f"{first.get('kind')}: {first.get('detail')}"
+    return None
+
+
+def _git_sha() -> str | None:
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=project_root(),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return completed.stdout.strip() or None
+
+
+_engine: Engine | None = None
+
+
+def get_engine() -> Engine:
+    global _engine
+    if _engine is None:
+        _engine = Engine(Store())
+    return _engine

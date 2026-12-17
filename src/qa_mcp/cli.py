@@ -1,0 +1,77 @@
+"""Jenkins entrypoint. Same engine as the MCP tools, no AI in the loop."""
+
+# ruff: noqa: B008
+
+import asyncio
+import shutil
+from pathlib import Path
+
+import typer
+
+from qa_mcp.engine.runs import get_engine
+from qa_mcp.paths import project_root
+
+app = typer.Typer(add_completion=False, no_args_is_help=True)
+
+
+@app.command()
+def run(
+    suite: str = typer.Option(..., "--suite"),
+    env: str = typer.Option(..., "--env"),
+    junit: Path | None = typer.Option(None, "--junit"),
+    html: Path | None = typer.Option(None, "--html"),
+    fail_on_error: bool = typer.Option(False, "--fail-on-error"),
+) -> None:
+    """Run a suite and wait. Exit 0 passed, 1 test failures, 2 engine errors."""
+    raise typer.Exit(asyncio.run(_run(suite, env, junit, html, fail_on_error)))
+
+
+@app.command()
+def status(run_id: str) -> None:
+    """Print done / passed / failed / remaining for a run."""
+    raise typer.Exit(asyncio.run(_status(run_id)))
+
+
+async def _run(
+    suite: str, env: str, junit: Path | None, html: Path | None, fail_on_error: bool
+) -> int:
+    engine = get_engine()
+    try:
+        started = await engine.start(suite, env, triggered_by="cli")
+        await engine.wait(started["run_id"])
+        snapshot = await engine.status(started["run_id"])
+    except Exception as exc:
+        typer.echo(str(exc), err=True)
+        return 2
+    directory = project_root() / "reports" / started["run_id"]
+    _copy(directory / "report.junit.xml", junit)
+    _copy(directory / "report.html", html)
+    typer.echo(
+        f"{snapshot['run_id']} {snapshot['status']} {snapshot['passed']}/{snapshot['total']} passed"
+    )
+    if snapshot["status"] == "passed":
+        return 0
+    if snapshot["status"] in {"failed", "cancelled"} or fail_on_error:
+        return 1
+    return 2
+
+
+async def _status(run_id: str) -> int:
+    try:
+        snapshot = await get_engine().status(run_id)
+    except Exception as exc:
+        typer.echo(str(exc), err=True)
+        return 2
+    typer.echo(
+        f"{snapshot['status']} done={snapshot['done']} passed={snapshot['passed']} "
+        f"failed={snapshot['failed']} remaining={snapshot['remaining']} "
+        f"elapsed_s={snapshot['elapsed_s']} eta_s={snapshot['eta_s']}"
+    )
+    return 0
+
+
+def _copy(source: Path, destination: Path | None) -> None:
+    if destination is None or not source.is_file():
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)

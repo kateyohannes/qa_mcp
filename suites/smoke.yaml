@@ -1,0 +1,8 @@
+suite: smoke
+include:
+  paths: ["examples/scenarios/**/*.yaml"]
+  tags: [smoke]
+exclude:
+  tags: [slow]
+concurrency: 20
+timeout_per_scenario: 120s

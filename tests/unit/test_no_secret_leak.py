@@ -8,13 +8,16 @@ import respx
 
 from qa_mcp.secrets.logging import configure_logging
 from qa_mcp.server import (
+    cancel_run,
     check_secrets,
     describe_endpoint,
     health,
     list_endpoints,
     load_openapi,
     run_scenario,
+    run_status,
     run_step,
+    start_run,
     validate_scenario,
     validate_service_map,
 )
@@ -85,6 +88,10 @@ body:
             )
         )
         outputs.append(await run_scenario(str(env_path), str(scenario_path)))
+
+    outputs.append(await start_run(str(tmp_path / "missing-suite.yaml"), str(env_path)))
+    outputs.append(await run_status("missing"))
+    outputs.append(await cancel_run("missing"))
 
     blob = json.dumps(outputs) + logs.getvalue()
     assert SECRET not in blob

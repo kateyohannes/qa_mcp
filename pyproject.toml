@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.22.1",
     "fastjsonschema>=2.22.3",
     "httpx>=0.29.0",
     "hvac>=2.4.0",
@@ -15,17 +16,21 @@ dependencies = [
     "jsonpath-ng>=1.18.0",
     "jsonref>=1.1.0",
     "jsonschema>=4.26.0",
+    "junit-xml>=1.9",
     "mcp[cli]",
     "openapi-spec-validator>=0.9.0",
     "prance>=26.7.19.0",
     "pydantic",
     "python-dotenv>=1.2.4",
     "pyyaml",
+    "sqlalchemy[asyncio]>=2.1.10",
     "structlog",
+    "typer>=0.29.4",
 ]
 
 [project.scripts]
 qa-mcp = "qa_mcp.server:main"
+qa-mcp-cli = "qa_mcp.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.13.17,<0.14.0"]
@@ -50,7 +55,7 @@ files = ["src", "scripts"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["hvac", "jsonref", "prance", "jsonschema", "jsonschema.*"]
+module = ["hvac", "jsonref", "prance", "jsonschema", "jsonschema.*", "junit_xml"]
 ignore_missing_imports = true
 
 [dependency-groups]

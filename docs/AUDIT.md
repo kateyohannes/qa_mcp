@@ -35,6 +35,10 @@ Importing it raises `ModuleNotFoundError` and points at `MCPServer`.
 
 Runtime is pinned to Python 3.12 (`requires-python >= 3.12`, `.python-version`). Redpanda and Jaeger images are pinned (`redpandadata/redpanda:v24.3.1`, `jaegertracing/all-in-one:1.62.0`) so the test bed does not float on `latest`. NATS and Jaeger images have no shell, so they have no Compose healthcheck.
 
+## 2026-12-17: Phase 2 library check
+
+`junit-xml` 1.9 writes the XML string Jenkins archives. The unit test checks suite count, case count, failure text, and `system-out` trace ids. A full JUnit XSD is not vendored. `suites/smoke.yaml` globs `examples/scenarios/**/*.yaml` because that is where the scenario files live. `Context` is `mcp.server.mcpserver.Context` (mcp 2.3.0). SQLAlchemy's asyncio API needs the `sqlalchemy[asyncio]` extra (`greenlet`); `sqlalchemy` alone raises `ImportError` on import.
+
 ### Known assumptions (not errors, just open decisions)
 - Language is Python (recommended, still unchecked in the 07 open decisions)
 - Queue: Redis Streams in Phase 7 (NATS is the alternative)

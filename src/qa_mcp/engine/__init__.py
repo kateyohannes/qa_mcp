@@ -1,1 +1,1 @@
-"""Run queue and workers. Implemented in Phase 2."""
+"""Run queue, worker pool, and suite execution."""

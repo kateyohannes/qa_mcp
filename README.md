@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: Phase 1 is in the tree.** The server resolves secret refs, loads OpenAPI, and runs a chained scenario. Phase 0 foundations are in place.
+> **Status: Phase 2 is in the tree.** Suites run concurrently, results land in SQLite, and the CLI writes JUnit and HTML. Phase 1 (secrets, OpenAPI, the step runner) is in place.
 > Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
 
 ## Core idea
