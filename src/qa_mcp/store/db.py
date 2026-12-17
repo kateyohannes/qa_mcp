@@ -239,6 +239,7 @@ def _scenario_dict(row: ScenarioResultRow) -> dict[str, Any]:
 
 def _step_dict(row: StepResultRow) -> dict[str, Any]:
     return {
+        "id": row.id,
         "name": row.name,
         "ok": row.ok,
         "status": row.status,
@@ -246,6 +247,8 @@ def _step_dict(row: StepResultRow) -> dict[str, Any]:
         "trace_id": row.trace_id,
         "failures": row.failures or [],
         "effects": row.effects or [],
+        "request": row.request or {},
+        "response_excerpt": row.response_excerpt or "",
     }
 
 

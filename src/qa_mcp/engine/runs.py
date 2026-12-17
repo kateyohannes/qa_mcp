@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from qa_mcp.analysis.evidence import publish_run
 from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.engine.queue import InProcessQueue, Job
@@ -300,6 +301,7 @@ class Engine:
         pairs = await self._pairs(run_id)
         directory = project_root() / "reports" / run_id
         written = write_reports(directory, run, pairs)
+        await publish_run(directory, run, pairs)
         for kind, path in written.items():
             await self.store.add_artifact(f"{run_id}:{kind}", run_id, kind, str(path))
 

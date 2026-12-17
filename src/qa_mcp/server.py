@@ -8,12 +8,22 @@ import yaml
 from mcp.server.mcpserver import Context, MCPServer
 
 from qa_mcp import __version__
+from qa_mcp.analysis.evidence import (
+    bound_groups,
+    load_evidence,
+    load_group_index,
+    load_groups,
+    run_summary,
+    service_map_view,
+    write_analysis,
+)
 from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Scenario, Step
 from qa_mcp.config.validate import validate_scenario_text, validate_service_map_text
 from qa_mcp.engine.runs import get_engine
 from qa_mcp.infra.docker import docker_health as read_docker_health
 from qa_mcp.infra.docker import docker_logs as read_docker_logs
+from qa_mcp.paths import project_root
 from qa_mcp.runner.scenario import execute_scenario
 from qa_mcp.secrets.guard import guarded
 from qa_mcp.secrets.logging import configure_logging
@@ -159,6 +169,92 @@ async def cancel_run(run_id: str) -> dict[str, Any]:
 async def report_summary(run_id: str) -> str:
     """Short markdown summary of a run."""
     return await get_engine().summary(run_id)
+
+
+@mcp.resource("report://{run_id}/analysis")
+async def report_analysis(run_id: str) -> str:
+    """The analysis markdown written for a run, when one has been saved."""
+    path = project_root() / "reports" / run_id / "analysis.md"
+    if not path.is_file():
+        return "No analysis has been written for this run."
+    return path.read_text(encoding="utf-8")
+
+
+@mcp.tool()
+@guarded
+async def get_run_summary(run_id: str) -> dict[str, Any]:
+    """Totals, pass rate, top failure groups, and the slowest steps. About 2 KB."""
+    payload = await get_engine().report_payload(run_id)
+    return run_summary(payload, load_groups(run_id))
+
+
+@mcp.tool()
+@guarded
+async def get_failure_groups(run_id: str) -> dict[str, Any]:
+    """Failure groups for a run: title, count, and a sample of scenarios. At most 50."""
+    return bound_groups(load_groups(run_id), run_id)
+
+
+@mcp.tool()
+@guarded
+async def get_failure_evidence(group_id: str, n: int = 1) -> dict[str, Any]:
+    """Evidence for up to 3 examples of a failure group. About 8 KB each."""
+    found = load_group_index(group_id)
+    if found is None:
+        return {"error": f"unknown group {group_id}"}
+    group = found.get("group") if isinstance(found.get("group"), dict) else {}
+    run_id = str(found.get("run_id") or "")
+    ids = group.get("example_evidence_ids") if isinstance(group, dict) else []
+    chosen = [str(item) for item in ids][: max(0, min(n, 3))] if isinstance(ids, list) else []
+    examples = []
+    for evidence_id in chosen:
+        evidence = load_evidence(run_id, evidence_id)
+        if evidence is not None:
+            examples.append(evidence)
+    return {"group_id": group_id, "run_id": run_id, "examples": examples}
+
+
+@mcp.tool()
+@guarded
+def get_service_map(service: str | None = None) -> dict[str, Any]:
+    """Service map entries and the flows that mention them."""
+    return service_map_view(service)
+
+
+@mcp.tool()
+@guarded
+def write_report(run_id: str, markdown: str) -> dict[str, str]:
+    """Save an analysis markdown report and link it from the HTML report."""
+    return write_analysis(run_id, markdown)
+
+
+@mcp.prompt()
+def analyze_run(run_id: str) -> str:
+    """Ask the agent to name the failing service and likely cause for a run."""
+    return (
+        f"You are a QA analyst. For run {run_id}:\n"
+        "1. Call get_run_summary.\n"
+        "2. For each failure group, largest first, up to 5, call get_failure_evidence.\n"
+        "3. Use get_service_map to trace the flow across services.\n"
+        "4. For each group report symptom, failing service, quoted evidence,\n"
+        "   likely root cause, confidence (high/med/low), and the next check.\n"
+        "5. Separate likely-flaky or environment issues from real defects.\n"
+        "Do not invent evidence; say 'unknown' when evidence is insufficient.\n"
+        "6. Call write_report with that analysis so it is saved on the run."
+    )
+
+
+@mcp.prompt()
+def triage_failure_group(group_id: str) -> str:
+    """Ask the agent to work through one failure group."""
+    return (
+        f"You are a QA analyst. For failure group {group_id}:\n"
+        "1. Call get_failure_evidence with n=3.\n"
+        "2. Use get_service_map for every service named in the evidence.\n"
+        "3. Report symptom, failing service, quoted evidence, likely root cause,\n"
+        "   confidence, and the next check.\n"
+        "Do not invent evidence; say 'unknown' when evidence is insufficient."
+    )
 
 
 @mcp.tool()

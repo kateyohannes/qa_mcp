@@ -107,6 +107,9 @@ async def _wait_for_payment_group() -> None:
 
 @pytest.fixture(autouse=True)
 async def _reset_bugs() -> object:
+    from tests.integration.test_phase2 import _seed
+
+    _seed([42])
     yield
     from qa_mcp.watchers.hub import close_hub
 

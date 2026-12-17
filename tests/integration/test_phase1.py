@@ -49,6 +49,9 @@ def _recreate_order(bug: bool) -> None:
 
 
 async def test_phase1_load_openapi_and_ticket_purchase() -> None:
+    from tests.integration.test_phase2 import _seed
+
+    _seed([42])
     loaded = load_openapi("order-svc", "http://localhost:8001/openapi.json")
     assert loaded["endpoints"] >= 4
     result = await run_scenario("local", "examples/scenarios/ticket_purchase.yaml")
@@ -58,6 +61,9 @@ async def test_phase1_load_openapi_and_ticket_purchase() -> None:
 
 
 async def test_phase1_wrong_schema_names_id() -> None:
+    from tests.integration.test_phase2 import _seed
+
+    _seed([42])
     _recreate_order(True)
     try:
         result = await run_scenario("local", "examples/scenarios/ticket_purchase.yaml")

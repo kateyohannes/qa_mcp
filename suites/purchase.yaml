@@ -1,0 +1,9 @@
+suite: purchase
+include:
+  paths:
+    - examples/scenarios/ticket_purchase.yaml
+    - examples/scenarios/ticket_invalid.yaml
+    - examples/scenarios/ticket_sold_out.yaml
+    - examples/scenarios/ticket_duplicate.yaml
+concurrency: 1
+timeout_per_scenario: 60s

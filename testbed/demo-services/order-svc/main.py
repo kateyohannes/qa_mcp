@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from kafka import KafkaProducer
 from kafka.errors import KafkaError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 from redis import Redis
@@ -47,7 +47,11 @@ class LoginOut(BaseModel):
 
 class OrderIn(BaseModel):
     event_id: int
-    qty: int
+    qty: int = Field(ge=1)
+
+
+_idempotency: dict[str, int] = {}
+_idempotency_lock = threading.Lock()
 
 
 class OrderOut(BaseModel):
@@ -135,8 +139,21 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
 
     traceparent = _traceparent(request)
     trace_id = traceparent.split("-")[1] if traceparent.count("-") >= 2 else None
+    idempotency_key = request.headers.get("idempotency-key")
+    if idempotency_key:
+        with _idempotency_lock:
+            seen = _idempotency.get(idempotency_key)
+        if seen is not None:
+            return OrderOut(id=seen, status="created")
     with _db() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "SELECT available FROM seats WHERE event_id = %s FOR UPDATE",
+                (body.event_id,),
+            )
+            seat = cur.fetchone()
+            if seat is None or int(seat[0]) < body.qty:
+                return JSONResponse({"detail": "sold out"}, status_code=409)
             cur.execute(
                 "INSERT INTO orders (event_id, qty, status, trace_id) "
                 "VALUES (%s, %s, 'created', %s) RETURNING id",
@@ -151,6 +168,9 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
                 (body.qty, trace_id, body.event_id),
             )
         conn.commit()
+    if idempotency_key:
+        with _idempotency_lock:
+            _idempotency[idempotency_key] = order_id
 
     if not _flag("BUG_NO_REDIS_DECR"):
         _redis().decrby(f"event:{body.event_id}:available", body.qty)

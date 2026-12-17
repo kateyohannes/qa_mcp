@@ -1,1 +1,1 @@
-"""Failure grouping and evidence bundles. Implemented in Phase 4."""
+"""Failure grouping and bounded evidence for the analysis tools."""

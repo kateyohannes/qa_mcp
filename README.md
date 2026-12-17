@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: Phase 3 is in the tree.** A purchase run checks Postgres, Mongo, Kafka, Redis, and container logs. Phase 2 (concurrent suites and reports) is in place.
+> **Status: Phase 4 (MVP) is in the tree.** A purchase suite covers the happy path, invalid input, sold out, and a duplicate submit. Failed steps are grouped, and the analysis tools return bounded evidence. Phase 3 watchers are in place.
 > Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
 
 ## Core idea
