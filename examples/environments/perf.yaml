@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=../../schemas/environment.json
+name: perf
+base_urls:
+  order-svc: http://localhost:8001
+  payment-svc: http://localhost:8002
+connections:
+  pg_main:
+    kind: postgres
+    url: postgresql://qa:qa-pg-Local-7731@localhost:5432/shop
+    read_only: false
+  mongo_audit:
+    kind: mongo
+    url: mongodb://localhost:27017/?directConnection=true
+  kafka_main:
+    kind: kafka
+    url: localhost:19092
+  redis_main:
+    kind: redis
+    url: redis://localhost:6379/0
+  docker_local:
+    kind: docker
+    url: unix:///var/run/docker.sock
+    read_only: false
+allow_load: true
+is_production: false
+concurrency_per_service:
+  order-svc: 4
+  payment-svc: 4

@@ -1,1 +1,1 @@
-"""k6 load generation. Implemented in Phase 5."""
+"""k6 load generation, Docker stats, and regression against a saved baseline."""

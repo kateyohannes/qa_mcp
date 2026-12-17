@@ -31,7 +31,7 @@ def _wait_for_order() -> None:
     raise AssertionError("order-svc did not become healthy")
 
 
-def _seed(ids: list[int]) -> None:
+def _seed(ids: list[int], available: int = 100) -> None:
     import psycopg
     import redis
 
@@ -40,15 +40,15 @@ def _seed(ids: list[int]) -> None:
     ) as conn:
         with conn.cursor() as cur:
             cur.executemany(
-                "INSERT INTO seats (event_id, available) VALUES (%s, 100) "
-                "ON CONFLICT (event_id) DO UPDATE SET available = 100",
-                [(event_id,) for event_id in ids],
+                "INSERT INTO seats (event_id, available) VALUES (%s, %s) "
+                "ON CONFLICT (event_id) DO UPDATE SET available = %s",
+                [(event_id, available, available) for event_id in ids],
             )
         conn.commit()
     client = redis.Redis.from_url("redis://localhost:6379/0")
     pipe = client.pipeline()
     for event_id in ids:
-        pipe.set(f"event:{event_id}:available", 100)
+        pipe.set(f"event:{event_id}:available", available)
     pipe.execute()
     client.close()
 

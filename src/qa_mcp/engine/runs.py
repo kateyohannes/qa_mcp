@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import subprocess
 import uuid
 from collections import defaultdict
@@ -64,6 +65,68 @@ class Engine:
             self._drive(run_id, spec, environment, queue), name=f"run-{run_id}"
         )
         return {"run_id": run_id, "scenarios": len(paths)}
+
+    async def start_load(self, load_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
+        await self._ensure()
+        from qa_mcp.perf.runner import load_load_test, refuse_load
+
+        environment = load_environment(env_name)
+        refuse_load(environment)
+        load = load_load_test(load_name)
+        run_id = uuid.uuid4().hex
+        await self.store.create_run(
+            run_id,
+            suite=load.load_test,
+            env=environment.name,
+            total=1,
+            triggered_by=triggered_by,
+            git_sha=_git_sha(),
+        )
+        self._drives[run_id] = asyncio.create_task(
+            self._drive_load(run_id, load, environment), name=f"load-{run_id}"
+        )
+        return {"run_id": run_id}
+
+    async def set_baseline(self, run_id: str) -> dict[str, Any]:
+        await self._ensure()
+        path = project_root() / "reports" / run_id / "perf.json"
+        summary = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(summary, dict):
+            raise ValueError(f"run {run_id} has no perf summary")
+        steps = summary.get("steps")
+        if not isinstance(steps, list):
+            raise ValueError(f"run {run_id} has no perf steps")
+        saved = 0
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            await self.store.upsert_baseline(
+                env=str(summary.get("env") or ""),
+                load_test=str(summary.get("load_test") or ""),
+                step=str(step.get("step") or ""),
+                p95_ms=float(step.get("p95_ms") or 0),
+                rps=float(step.get("rps") or 0),
+                error_rate=float(step.get("error_rate") or 0),
+                run_id=run_id,
+            )
+            saved += 1
+        return {"run_id": run_id, "steps": saved}
+
+    async def _drive_load(self, run_id: str, load: object, environment: Environment) -> None:
+        from qa_mcp.perf.models import LoadTest
+        from qa_mcp.perf.runner import execute_load
+
+        if not isinstance(load, LoadTest):
+            await self.store.set_status(run_id, "error", finished=True)
+            return
+        await self.store.set_status(run_id, "running")
+        try:
+            ok = await execute_load(self.store, run_id, load, environment)
+        except Exception as exc:
+            await self.store.update_totals(run_id, error=str(exc)[:500])
+            await self.store.set_status(run_id, "error", finished=True)
+            return
+        await self.store.set_status(run_id, "passed" if ok else "failed", finished=True)
 
     async def wait(self, run_id: str) -> None:
         drive = self._drives.get(run_id)
@@ -277,7 +340,8 @@ class Engine:
         eta = None
         if done and total > done:
             eta = round(elapsed / done * (total - done), 3)
-        return {
+        progress = (run["totals"] or {}).get("progress")
+        snapshot = {
             "run_id": run_id,
             "status": run["status"],
             "total": total,
@@ -288,6 +352,9 @@ class Engine:
             "elapsed_s": round(elapsed, 3),
             "eta_s": eta,
         }
+        if isinstance(progress, str) and progress:
+            snapshot["progress"] = progress
+        return snapshot
 
     async def _pairs(self, run_id: str) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
         rows = await self.store.scenarios(run_id)

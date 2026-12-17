@@ -1,0 +1,17 @@
+load_test: purchase_ramp
+scenario: examples/scenarios/ticket_purchase.yaml
+env: perf
+profile:
+  executor: ramping-vus
+  stages:
+    - { duration: 1m, target: 20 }
+    - { duration: 3m, target: 100 }
+    - { duration: 1m, target: 0 }
+thresholds:
+  http_req_failed: ["rate<0.01"]
+  "http_req_duration{step:buy}": ["p(95)<400"]
+data:
+  event_ids:
+    range: [1000, 1999]
+sanity: 10
+tolerance: 0.15

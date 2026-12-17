@@ -24,6 +24,7 @@ from qa_mcp.engine.runs import get_engine
 from qa_mcp.infra.docker import docker_health as read_docker_health
 from qa_mcp.infra.docker import docker_logs as read_docker_logs
 from qa_mcp.paths import project_root
+from qa_mcp.perf.runner import compare_saved, read_perf
 from qa_mcp.runner.scenario import execute_scenario
 from qa_mcp.secrets.guard import guarded
 from qa_mcp.secrets.logging import configure_logging
@@ -226,6 +227,34 @@ def get_service_map(service: str | None = None) -> dict[str, Any]:
 def write_report(run_id: str, markdown: str) -> dict[str, str]:
     """Save an analysis markdown report and link it from the HTML report."""
     return write_analysis(run_id, markdown)
+
+
+@mcp.tool()
+@guarded
+async def run_load_test(load_test: str, env: str) -> dict[str, Any]:
+    """Start a k6 load test. Refused unless the environment allows load and is not production."""
+    return await get_engine().start_load(load_test, env, triggered_by="ai")
+
+
+@mcp.tool()
+@guarded
+def get_perf_summary(run_id: str) -> dict[str, Any]:
+    """Per-step percentiles, thresholds, bottleneck, regressions, and consumer lag."""
+    return read_perf(run_id)
+
+
+@mcp.tool()
+@guarded
+async def set_baseline(run_id: str) -> dict[str, Any]:
+    """Store this run's per-step p95 as the baseline. Explicit and human-approved."""
+    return await get_engine().set_baseline(run_id)
+
+
+@mcp.tool()
+@guarded
+def compare_runs(run_a: str, run_b: str) -> dict[str, Any]:
+    """Per-step p95 deltas for two perf runs."""
+    return compare_saved(run_a, run_b)
 
 
 @mcp.prompt()

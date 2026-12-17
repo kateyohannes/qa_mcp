@@ -68,6 +68,19 @@ class ArtifactRow(Base):
     path: Mapped[str]
 
 
+class PerfBaselineRow(Base):
+    __tablename__ = "perf_baselines"
+
+    env: Mapped[str] = mapped_column(primary_key=True)
+    load_test: Mapped[str] = mapped_column(primary_key=True)
+    step: Mapped[str] = mapped_column(primary_key=True)
+    p95_ms: Mapped[float]
+    rps: Mapped[float]
+    error_rate: Mapped[float]
+    run_id: Mapped[str]
+    created_at: Mapped[datetime]
+
+
 def default_db_url() -> str:
     override = os.environ.get("QA_MCP_DB")
     if override:
@@ -174,6 +187,70 @@ class Store:
                         effects=step.get("effects") or [],
                     )
                 )
+            await session.commit()
+
+    async def update_totals(self, run_id: str, **fields: object) -> None:
+        async with self._write, self.sessions() as session:
+            run = await session.get(RunRow, run_id)
+            if run is None:
+                return
+            totals = dict(run.totals or {})
+            totals.update(fields)
+            run.totals = totals
+            await session.commit()
+
+    async def baselines(self, env: str, load_test: str) -> dict[str, dict[str, float]]:
+        async with self.sessions() as session:
+            result = await session.execute(
+                select(PerfBaselineRow).where(
+                    PerfBaselineRow.env == env,
+                    PerfBaselineRow.load_test == load_test,
+                )
+            )
+            return {
+                row.step: {"p95_ms": row.p95_ms, "rps": row.rps, "error_rate": row.error_rate}
+                for row in result.scalars()
+            }
+
+    async def upsert_baseline(
+        self,
+        *,
+        env: str,
+        load_test: str,
+        step: str,
+        p95_ms: float,
+        rps: float,
+        error_rate: float,
+        run_id: str,
+    ) -> None:
+        async with self._write, self.sessions() as session:
+            result = await session.execute(
+                select(PerfBaselineRow).where(
+                    PerfBaselineRow.env == env,
+                    PerfBaselineRow.load_test == load_test,
+                    PerfBaselineRow.step == step,
+                )
+            )
+            row = result.scalar_one_or_none()
+            if row is None:
+                session.add(
+                    PerfBaselineRow(
+                        env=env,
+                        load_test=load_test,
+                        step=step,
+                        p95_ms=p95_ms,
+                        rps=rps,
+                        error_rate=error_rate,
+                        run_id=run_id,
+                        created_at=datetime.now(UTC),
+                    )
+                )
+            else:
+                row.p95_ms = p95_ms
+                row.rps = rps
+                row.error_rate = error_rate
+                row.run_id = run_id
+                row.created_at = datetime.now(UTC)
             await session.commit()
 
     async def add_artifact(self, artifact_id: str, run_id: str, kind: str, path: str) -> None:

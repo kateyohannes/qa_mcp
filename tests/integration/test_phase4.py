@@ -3,14 +3,14 @@
 from pathlib import Path
 
 import pytest
-from tests.integration.test_bug_matrix import _recreate
-from tests.integration.test_phase2 import _seed
 
 from qa_mcp.analysis.evidence import load_evidence, load_groups
 from qa_mcp.engine.runs import Engine
 from qa_mcp.server import run_scenario
 from qa_mcp.spec.openapi import load_openapi
 from qa_mcp.store.db import Store
+from tests.integration.test_bug_matrix import _recreate
+from tests.integration.test_phase2 import _seed
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration
