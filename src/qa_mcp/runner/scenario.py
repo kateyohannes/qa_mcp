@@ -1,0 +1,93 @@
+"""Run scenario steps in order, then always run teardown."""
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+
+from qa_mcp.config.models import Environment, Scenario, Step
+from qa_mcp.runner.models import Failure, RedactedRequest, ScenarioResult, StepResult
+from qa_mcp.runner.step import client, execute_step
+from qa_mcp.secrets.resolver import SecretResolver
+from qa_mcp.spec.openapi import SPECS, LoadedSpec
+
+
+async def execute_scenario(
+    scenario: Scenario,
+    environment: Environment,
+    resolver: SecretResolver,
+) -> ScenarioResult:
+    started = time.perf_counter()
+    context: dict[str, Any] = dict(scenario.vars)
+    steps: list[StepResult] = []
+    ok = True
+
+    def secret(alias: str) -> str:
+        try:
+            ref = environment.secrets[alias]
+        except KeyError as exc:
+            raise KeyError(f"secret {alias!r} is not on environment {environment.name}") from exc
+        return resolver.resolve(ref)
+
+    async with client() as http:
+        try:
+            for step in scenario.steps:
+                result = await _one(step, environment, context, http, secret)
+                steps.append(result)
+                if not result.ok:
+                    ok = False
+                    if not scenario.continue_on_failure:
+                        break
+        finally:
+            for step in scenario.teardown:
+                result = await _one(step, environment, context, http, secret)
+                steps.append(result)
+                if not result.ok:
+                    ok = False
+    return ScenarioResult(
+        scenario=scenario.scenario,
+        ok=ok,
+        steps=steps,
+        duration_ms=round((time.perf_counter() - started) * 1000, 3),
+    )
+
+
+async def _one(
+    step: Step,
+    environment: Environment,
+    context: dict[str, Any],
+    http: httpx.AsyncClient,
+    secret: Callable[[str], str],
+) -> StepResult:
+    try:
+        base_url = _base_url(environment, step)
+    except Exception as exc:
+        return StepResult(
+            name=step.name,
+            ok=False,
+            failures=[Failure(kind="error", detail=str(exc))],
+            request=RedactedRequest(method="", url=""),
+        )
+    spec: LoadedSpec | None = SPECS.get(step.service) if step.service else None
+    if spec is None and len(SPECS) == 1 and len(environment.base_urls) == 1:
+        spec = next(iter(SPECS.values()))
+    return await execute_step(
+        step,
+        base_url=base_url,
+        context=context,
+        client=http,
+        spec=spec,
+        secret=secret,
+    )
+
+
+def _base_url(environment: Environment, step: Step) -> str:
+    if step.service:
+        try:
+            return environment.base_urls[step.service]
+        except KeyError as exc:
+            raise KeyError(f"service {step.service!r} has no base URL") from exc
+    if len(environment.base_urls) == 1:
+        return next(iter(environment.base_urls.values()))
+    raise KeyError(f"step {step.name!r} needs a service when the environment has several base URLs")

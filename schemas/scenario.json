@@ -304,6 +304,11 @@
       },
       "title": "Teardown",
       "type": "array"
+    },
+    "continue_on_failure": {
+      "default": false,
+      "title": "Continue On Failure",
+      "type": "boolean"
     }
   },
   "required": [

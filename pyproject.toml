@@ -8,8 +8,18 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "fastjsonschema>=2.22.3",
+    "httpx>=0.29.0",
+    "hvac>=2.4.0",
+    "jinja2>=3.1.6",
+    "jsonpath-ng>=1.18.0",
+    "jsonref>=1.1.0",
+    "jsonschema>=4.26.0",
     "mcp[cli]",
+    "openapi-spec-validator>=0.9.0",
+    "prance>=26.7.19.0",
     "pydantic",
+    "python-dotenv>=1.2.4",
     "pyyaml",
     "structlog",
 ]
@@ -39,12 +49,17 @@ strict = true
 files = ["src", "scripts"]
 python_version = "3.12"
 
+[[tool.mypy.overrides]]
+module = ["hvac", "jsonref", "prance", "jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
 [dependency-groups]
 dev = [
     "mypy>=2.5.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
     "ruff>=0.17.7",
     "types-pyyaml>=6.0.12.20261217",
 ]

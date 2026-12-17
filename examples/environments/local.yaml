@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../schemas/environment.json
+name: local
+base_urls:
+  order-svc: http://localhost:8001
+  payment-svc: http://localhost:8002
+secrets:
+  api_user: env:QA_USER
+  api_pass: vault:secret/shop/api#password
+connections: {}

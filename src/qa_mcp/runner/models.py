@@ -1,0 +1,35 @@
+"""Results returned by one step and one scenario."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Failure(BaseModel):
+    kind: Literal["status", "schema", "json", "latency", "extract", "error"]
+    detail: str
+
+
+class RedactedRequest(BaseModel):
+    method: str
+    url: str
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: object | None = None
+
+
+class StepResult(BaseModel):
+    name: str
+    ok: bool
+    status: int | None = None
+    elapsed_ms: float = 0
+    trace_id: str = ""
+    failures: list[Failure] = Field(default_factory=list)
+    request: RedactedRequest
+    response_excerpt: str = ""
+
+
+class ScenarioResult(BaseModel):
+    scenario: str
+    ok: bool
+    steps: list[StepResult] = Field(default_factory=list)
+    duration_ms: float

@@ -98,6 +98,7 @@ class Scenario(Strict):
     vars: dict[str, object] = Field(default_factory=dict)
     steps: list[Step]
     teardown: list[Step] = Field(default_factory=list)
+    continue_on_failure: bool = False
 
 
 class ServiceEntry(Strict):
