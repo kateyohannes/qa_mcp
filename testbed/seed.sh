@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS payments (
   status TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS trace_id TEXT;
+ALTER TABLE seats ADD COLUMN IF NOT EXISTS trace_id TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS trace_id TEXT;
 SQL
 
 echo "waiting for mongo replica set"

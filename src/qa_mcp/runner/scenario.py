@@ -8,6 +8,7 @@ import httpx
 
 from qa_mcp.config.models import Environment, Scenario, Step
 from qa_mcp.runner.models import Failure, RedactedRequest, ScenarioResult, StepResult
+from qa_mcp.runner.side_effects import arm_side_effects, collect_side_effects, has_side_effects
 from qa_mcp.runner.step import client, execute_step
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.spec.openapi import SPECS, LoadedSpec
@@ -33,7 +34,7 @@ async def execute_scenario(
     async with client() as http:
         try:
             for step in scenario.steps:
-                result = await _one(step, environment, context, http, secret)
+                result = await _one(step, environment, context, http, secret, resolver)
                 steps.append(result)
                 if not result.ok:
                     ok = False
@@ -41,7 +42,7 @@ async def execute_scenario(
                         break
         finally:
             for step in scenario.teardown:
-                result = await _one(step, environment, context, http, secret)
+                result = await _one(step, environment, context, http, secret, resolver)
                 steps.append(result)
                 if not result.ok:
                     ok = False
@@ -59,7 +60,19 @@ async def _one(
     context: dict[str, Any],
     http: httpx.AsyncClient,
     secret: Callable[[str], str],
+    resolver: SecretResolver,
 ) -> StepResult:
+    armed = None
+    if has_side_effects(step):
+        try:
+            armed = await arm_side_effects(step, environment, resolver, context, secret)
+        except Exception as exc:
+            return StepResult(
+                name=step.name,
+                ok=False,
+                failures=[Failure(kind="error", detail=str(exc))],
+                request=RedactedRequest(method="", url=""),
+            )
     try:
         base_url = _base_url(environment, step)
     except Exception as exc:
@@ -72,7 +85,7 @@ async def _one(
     spec: LoadedSpec | None = SPECS.get(step.service) if step.service else None
     if spec is None and len(SPECS) == 1 and len(environment.base_urls) == 1:
         spec = next(iter(SPECS.values()))
-    return await execute_step(
+    result = await execute_step(
         step,
         base_url=base_url,
         context=context,
@@ -80,6 +93,9 @@ async def _one(
         spec=spec,
         secret=secret,
     )
+    if armed is not None:
+        await collect_side_effects(armed, step, result, environment, context, secret)
+    return result
 
 
 def _base_url(environment: Environment, step: Step) -> str:

@@ -56,6 +56,7 @@ class StepResultRow(Base):
     failures: Mapped[list[Any] | None] = mapped_column(JSON)
     request: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     response_excerpt: Mapped[str | None]
+    effects: Mapped[list[Any] | None] = mapped_column(JSON)
 
 
 class ArtifactRow(Base):
@@ -87,6 +88,11 @@ class Store:
     async def init(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            if self.url.startswith("sqlite"):
+                rows = await conn.exec_driver_sql("PRAGMA table_info(step_results)")
+                columns = {str(tuple(row)[1]) for row in rows}
+                if "effects" not in columns:
+                    await conn.exec_driver_sql("ALTER TABLE step_results ADD COLUMN effects JSON")
 
     async def create_run(
         self,
@@ -165,6 +171,7 @@ class Store:
                         failures=step.get("failures") or [],
                         request=step.get("request") or {},
                         response_excerpt=step.get("response_excerpt"),
+                        effects=step.get("effects") or [],
                     )
                 )
             await session.commit()
@@ -238,6 +245,7 @@ def _step_dict(row: StepResultRow) -> dict[str, Any]:
         "elapsed_ms": row.elapsed_ms,
         "trace_id": row.trace_id,
         "failures": row.failures or [],
+        "effects": row.effects or [],
     }
 
 

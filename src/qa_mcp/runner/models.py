@@ -6,8 +6,15 @@ from pydantic import BaseModel, Field
 
 
 class Failure(BaseModel):
-    kind: Literal["status", "schema", "json", "latency", "extract", "error"]
+    kind: Literal["status", "schema", "json", "latency", "extract", "error", "effect"]
     detail: str
+
+
+class EffectReport(BaseModel):
+    expectation: str
+    met: bool
+    matched: list[str] = Field(default_factory=list)
+    near_misses: list[str] = Field(default_factory=list)
 
 
 class RedactedRequest(BaseModel):
@@ -24,6 +31,7 @@ class StepResult(BaseModel):
     elapsed_ms: float = 0
     trace_id: str = ""
     failures: list[Failure] = Field(default_factory=list)
+    effects: list[EffectReport] = Field(default_factory=list)
     request: RedactedRequest
     response_excerpt: str = ""
 

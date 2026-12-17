@@ -6,7 +6,16 @@ services:
       POSTGRES_USER: qa
       POSTGRES_PASSWORD: qa-pg-Local-7731
       POSTGRES_DB: shop
-    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=10"]
+    command:
+      [
+        "postgres",
+        "-c",
+        "wal_level=logical",
+        "-c",
+        "max_replication_slots=10",
+        "-c",
+        "output_plugin_libraries=wal2json",
+      ]
     ports: ["5432:5432"]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "qa"]

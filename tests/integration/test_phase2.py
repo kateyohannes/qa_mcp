@@ -31,6 +31,28 @@ def _wait_for_order() -> None:
     raise AssertionError("order-svc did not become healthy")
 
 
+def _seed(ids: list[int]) -> None:
+    import psycopg
+    import redis
+
+    with psycopg.connect(
+        "postgresql://qa:qa-pg-Local-7731@localhost:5432/shop", connect_timeout=5
+    ) as conn:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO seats (event_id, available) VALUES (%s, 100) "
+                "ON CONFLICT (event_id) DO UPDATE SET available = 100",
+                [(event_id,) for event_id in ids],
+            )
+        conn.commit()
+    client = redis.Redis.from_url("redis://localhost:6379/0")
+    pipe = client.pipeline()
+    for event_id in ids:
+        pipe.set(f"event:{event_id}:available", 100)
+    pipe.execute()
+    client.close()
+
+
 def _copies(directory: Path, count: int) -> None:
     source = (ROOT / "examples/scenarios/ticket_purchase.yaml").read_text(encoding="utf-8")
     scenarios = directory / "scenarios"
@@ -49,6 +71,7 @@ def _copies(directory: Path, count: int) -> None:
 async def test_phase2_hundred(tmp_path: Path) -> None:
     _wait_for_order()
     _copies(tmp_path, 100)
+    _seed([1000 + index for index in range(100)])
     store = Store(f"sqlite+aiosqlite:///{tmp_path / 'qa.db'}")
     engine = Engine(store)
     load_openapi("order-svc", "http://127.0.0.1:8001/openapi.json")
@@ -76,8 +99,20 @@ async def test_phase2_hundred(tmp_path: Path) -> None:
         await asyncio.sleep(0.02)
     await engine.wait(started["run_id"])
     snapshot = await engine.status(started["run_id"])
-    assert snapshot["status"] == "passed"
+    if snapshot["status"] != "passed":
+        errors = [row["error"] for row in await store.scenarios(started["run_id"]) if not row["ok"]]
+        raise AssertionError(errors[:8])
     assert snapshot["passed"] == 100
+    seen: set[str] = set()
+    for row in await store.scenarios(started["run_id"]):
+        for step in await store.steps_for(row["id"]):
+            for effect in step.get("effects") or []:
+                if effect.get("expectation") != "pg_main orders INSERT":
+                    continue
+                for matched in effect.get("matched") or []:
+                    assert matched not in seen
+                    seen.add(str(matched))
+    assert len(seen) == 100
     assert saw_partial
     assert snapshot["elapsed_s"] < one_elapsed * 40
 
@@ -85,6 +120,7 @@ async def test_phase2_hundred(tmp_path: Path) -> None:
 async def test_phase2_cancel(tmp_path: Path) -> None:
     _wait_for_order()
     _copies(tmp_path, 30)
+    _seed([1000 + index for index in range(30)])
     engine = Engine(Store(f"sqlite+aiosqlite:///{tmp_path / 'qa.db'}"))
     started = await engine.start(
         str(tmp_path / "suite.yaml"),

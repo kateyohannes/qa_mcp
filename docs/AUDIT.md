@@ -39,6 +39,10 @@ Runtime is pinned to Python 3.12 (`requires-python >= 3.12`, `.python-version`).
 
 `junit-xml` 1.9 writes the XML string Jenkins archives. The unit test checks suite count, case count, failure text, and `system-out` trace ids. A full JUnit XSD is not vendored. `suites/smoke.yaml` globs `examples/scenarios/**/*.yaml` because that is where the scenario files live. `Context` is `mcp.server.mcpserver.Context` (mcp 2.3.0). SQLAlchemy's asyncio API needs the `sqlalchemy[asyncio]` extra (`greenlet`); `sqlalchemy` alone raises `ImportError` on import.
 
+## 2026-12-17: Phase 3 library check
+
+The PyPI distribution is `oracledb`, not `python-oracledb`. `psycopg` 3 is used for queries. Logical replication uses `psycopg2` because psycopg 3 still has no replication protocol. `seats UPDATE count: 2` matches either two events or one event whose numeric before/after delta is 2 (the seat counter). `BUG_DLQ` also skips the payments insert, so that expectation fails along with the DLQ check. payment-svc commits Kafka offsets itself; kafka-python's auto-commit interval is 5 seconds, which is the same window the scenario allows. Redis 7 emits `incrby` for `DECRBY` (DECRBY is implemented as INCRBY), so `op: decr` matches that event. wal2json is not usable as a logical output plugin until `output_plugin_libraries=wal2json` is set. Postgres collect reads `qa_audit` where `id` is greater than the id taken at arm time. A background poll into the ring dropped rows when many scenarios armed the same watcher. aiokafka 0.15 `describe_consumer_groups` returns `DescribeGroupsResponse_v2`; members live on `response.groups[0]`, not on the response itself. payment-svc sets a 6s session timeout so a recreated consumer can reach a stable group of one member inside the test wait.
+
 ### Known assumptions (not errors, just open decisions)
 - Language is Python (recommended, still unchecked in the 07 open decisions)
 - Queue: Redis Streams in Phase 7 (NATS is the alternative)

@@ -18,21 +18,22 @@ steps:
     headers:
       Authorization: "Bearer {{token}}"
     body:
-      event_id: 42
-      qty: 2
+      event_id: "{{ event_id }}"
+      qty: "{{ qty }}"
     extract:
       order_id: $.id
     expect:
       status: 201
       schema: true
       db:
-        - { source: pg_main, table: orders, op: INSERT, match: { event_id: 42 } }
+        - { source: pg_main, table: orders, op: INSERT, match: { event_id: "{{ event_id }}" } }
         - { source: pg_main, table: seats, op: UPDATE, count: 2 }
         - { source: mongo_audit, table: logs, op: INSERT }
+        - { source: pg_main, table: payments, op: INSERT }
       kafka:
         - { topic: order.created, consumed_by: payment-svc, within: 5s }
       redis:
-        - { key: "event:42:available", op: decr }
+        - { key: "event:{{ event_id }}:available", op: decr }
       logs:
         - { container: order-svc, no_match: "ERROR|panic" }
   - name: get

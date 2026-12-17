@@ -1,0 +1,198 @@
+"""Kafka watcher. Its consumer group is only for qa-mcp and is closed on shutdown."""
+
+import asyncio
+import json
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from aiokafka import AIOKafkaConsumer, TopicPartition
+from aiokafka.admin import AIOKafkaAdminClient
+
+from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.ring import Ring
+
+
+def is_consumed(committed_offset: int | None, message_offset: int) -> bool:
+    """A group has consumed a message when its committed offset is past that message."""
+    return committed_offset is not None and committed_offset > message_offset
+
+
+class KafkaWatcher:
+    def __init__(self, name: str, brokers: str) -> None:
+        self.name = name
+        self.brokers = brokers
+        self.group_id = f"qa-mcp-{uuid.uuid4().hex[:8]}"
+        self.ring = Ring()
+        self._topics: set[str] = set()
+        self._consumer: AIOKafkaConsumer | None = None
+        self._admin: AIOKafkaAdminClient | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._stop = asyncio.Event()
+        self._lock = asyncio.Lock()
+
+    async def start(self) -> None:
+        return None
+
+    async def arm(self, entities: list[str]) -> Cursor:
+        topics = set(entities)
+        topics.update(f"{topic}.dlq" for topic in entities)
+        topics.add("order.dlq")
+        await self._ensure(topics)
+        assert self._consumer is not None
+        assignment = await self._wait_assignment()
+        ends = await self._consumer.end_offsets(list(assignment))
+        offsets = {f"{tp.topic}:{tp.partition}": int(ends[tp]) for tp in ends}
+        return Cursor(
+            watcher=self.name,
+            position={"seq": self.ring.seq, "entities": entities, "offsets": offsets},
+        )
+
+    async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
+        entities = set(_strings(cursor.position.get("entities")))
+        entities.update(f"{entity}.dlq" for entity in list(entities))
+        entities.add("order.dlq")
+        seq = position_int(cursor.position, "seq")
+        floors = _offsets(cursor.position.get("offsets"))
+        found: list[ChangeEvent] = []
+        for event in self.ring.since(seq):
+            if event.ts > until:
+                continue
+            if entities and event.entity not in entities:
+                continue
+            floor = floors.get((event.entity, int(_raw(event, "partition"))))
+            offset = int(_raw(event, "offset"))
+            if floor is not None and offset < floor:
+                continue
+            found.append(event)
+        return found
+
+    async def committed(self, group: str) -> dict[tuple[str, int], int]:
+        if self._admin is None:
+            return {}
+        try:
+            found = await self._admin.list_consumer_group_offsets(group)
+        except Exception:
+            return {}
+        return {(tp.topic, tp.partition): int(meta.offset) for tp, meta in found.items()}
+
+    async def close(self) -> None:
+        self._stop.set()
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+        if self._consumer is not None:
+            await self._consumer.stop()
+            self._consumer = None
+        if self._admin is not None:
+            await self._admin.close()
+            self._admin = None
+
+    async def _ensure(self, topics: set[str]) -> None:
+        async with self._lock:
+            await self._ensure_locked(topics)
+
+    async def _ensure_locked(self, topics: set[str]) -> None:
+        if self._consumer is not None and topics <= self._topics:
+            return
+        await self.close()
+        self._stop = asyncio.Event()
+        self._topics = set(topics)
+        self._consumer = AIOKafkaConsumer(
+            *sorted(topics),
+            bootstrap_servers=self.brokers,
+            group_id=self.group_id,
+            client_id=self.group_id,
+            enable_auto_commit=False,
+            auto_offset_reset="latest",
+        )
+        self._admin = AIOKafkaAdminClient(bootstrap_servers=self.brokers, client_id=self.group_id)
+        await self._consumer.start()
+        await self._admin.start()
+        self._task = asyncio.create_task(self._loop(), name=f"kafka-{self.name}")
+
+    async def _wait_assignment(self) -> set[TopicPartition]:
+        assert self._consumer is not None
+        for _ in range(50):
+            assigned = self._consumer.assignment()
+            if assigned:
+                return set(assigned)
+            await asyncio.sleep(0.1)
+        raise TimeoutError(f"kafka consumer {self.group_id} was not assigned partitions")
+
+    async def _loop(self) -> None:
+        assert self._consumer is not None
+        while not self._stop.is_set():
+            batches = await self._consumer.getmany(timeout_ms=200, max_records=100)
+            for tp, messages in batches.items():
+                for message in messages:
+                    self.ring.append(_event(self.name, tp, message))
+
+
+def trace_from_headers(headers: list[tuple[str, bytes]] | None) -> str | None:
+    for key, value in headers or []:
+        if key == "traceparent" and value:
+            parts = value.decode().split("-")
+            if len(parts) >= 3:
+                return parts[1]
+    return None
+
+
+def _event(source: str, tp: TopicPartition, message: Any) -> ChangeEvent:
+    body = _json(message.value)
+    return ChangeEvent(
+        source=source,
+        kind="kafka",
+        entity=tp.topic,
+        op="publish",
+        key=_text(message.key),
+        after=body,
+        ts=datetime.now(UTC),
+        trace_id=trace_from_headers(message.headers),
+        raw={"offset": int(message.offset), "partition": int(tp.partition)},
+    )
+
+
+def _json(payload: object) -> dict[str, object] | None:
+    if isinstance(payload, dict):
+        return {str(key): value for key, value in payload.items()}
+    if isinstance(payload, bytes):
+        try:
+            loaded = json.loads(payload)
+        except json.JSONDecodeError:
+            return {"raw": payload.decode(errors="replace")[:500]}
+        if isinstance(loaded, dict):
+            return {str(key): value for key, value in loaded.items()}
+    return None
+
+
+def _text(value: object) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return str(value)
+
+
+def _strings(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _offsets(value: object) -> dict[tuple[str, int], int]:
+    if not isinstance(value, dict):
+        return {}
+    found: dict[tuple[str, int], int] = {}
+    for key, offset in value.items():
+        topic, _, partition = str(key).rpartition(":")
+        if topic:
+            found[(topic, int(partition))] = int(offset)
+    return found
+
+
+def _raw(event: ChangeEvent, key: str) -> int:
+    raw = event.raw or {}
+    value = raw.get(key)
+    return int(value) if isinstance(value, int) else 0

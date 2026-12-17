@@ -6,4 +6,21 @@ base_urls:
 secrets:
   api_user: env:QA_USER
   api_pass: vault:secret/shop/api#password
-connections: {}
+connections:
+  pg_main:
+    kind: postgres
+    url: postgresql://qa:qa-pg-Local-7731@localhost:5432/shop
+    read_only: false
+  mongo_audit:
+    kind: mongo
+    url: mongodb://localhost:27017/?directConnection=true
+  kafka_main:
+    kind: kafka
+    url: localhost:19092
+  redis_main:
+    kind: redis
+    url: redis://localhost:6379/0
+  docker_local:
+    kind: docker
+    url: unix:///var/run/docker.sock
+    read_only: false

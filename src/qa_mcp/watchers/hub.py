@@ -1,0 +1,157 @@
+"""One long-lived watcher per connection. Scenarios arm and collect; they do not reconnect."""
+
+import asyncio
+import re
+from urllib.parse import unquote, urlsplit
+
+from qa_mcp.config.models import Connection, Environment
+from qa_mcp.secrets.redact import REDACTOR
+from qa_mcp.secrets.resolver import SecretResolver
+from qa_mcp.watchers.base import Cursor
+from qa_mcp.watchers.kafka import KafkaWatcher
+from qa_mcp.watchers.mongo import MongoWatcher
+from qa_mcp.watchers.postgres import PostgresWatcher
+from qa_mcp.watchers.redis import RedisWatcher
+
+_SECRET = re.compile(r"\{\{\s*secret:([^}]+)\}\}")
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.postgres: dict[str, PostgresWatcher] = {}
+        self.mongo: dict[str, MongoWatcher] = {}
+        self.kafka: dict[str, KafkaWatcher] = {}
+        self.redis: dict[str, RedisWatcher] = {}
+        self._open = asyncio.Lock()
+
+    async def open_postgres(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> PostgresWatcher:
+        async with self._open:
+            return await self._open_postgres(name, environment, resolver)
+
+    async def _open_postgres(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> PostgresWatcher:
+        watcher = self.postgres.get(name)
+        if watcher is None:
+            connection = _connection(environment, name)
+            watcher = PostgresWatcher(
+                name,
+                reveal(connection.url, environment, resolver),
+                install_triggers=not connection.read_only,
+            )
+            self.postgres[name] = watcher
+        return watcher
+
+    async def open_mongo(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> MongoWatcher:
+        async with self._open:
+            return await self._open_mongo(name, environment, resolver)
+
+    async def _open_mongo(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> MongoWatcher:
+        watcher = self.mongo.get(name)
+        if watcher is None:
+            connection = _connection(environment, name)
+            url = reveal(connection.url, environment, resolver)
+            database = urlsplit(url).path.strip("/") or "audit"
+            watcher = MongoWatcher(name, url, database)
+            self.mongo[name] = watcher
+        return watcher
+
+    async def open_kafka(
+        self, environment: Environment, resolver: SecretResolver
+    ) -> KafkaWatcher:
+        async with self._open:
+            return await self._open_kafka(environment, resolver)
+
+    async def _open_kafka(self, environment: Environment, resolver: SecretResolver) -> KafkaWatcher:
+        name, connection = _one(environment, "kafka")
+        watcher = self.kafka.get(name)
+        if watcher is None:
+            url = reveal(connection.url, environment, resolver)
+            brokers = url.removeprefix("kafka://")
+            watcher = KafkaWatcher(name, brokers)
+            self.kafka[name] = watcher
+        return watcher
+
+    async def open_redis(
+        self, environment: Environment, resolver: SecretResolver
+    ) -> RedisWatcher:
+        async with self._open:
+            return await self._open_redis(environment, resolver)
+
+    async def _open_redis(self, environment: Environment, resolver: SecretResolver) -> RedisWatcher:
+        name, connection = _one(environment, "redis")
+        watcher = self.redis.get(name)
+        if watcher is None:
+            watcher = RedisWatcher(name, reveal(connection.url, environment, resolver))
+            self.redis[name] = watcher
+        return watcher
+
+    def cursors(self) -> list[Cursor]:
+        return []
+
+    async def close(self) -> None:
+        opened: list[PostgresWatcher | MongoWatcher | KafkaWatcher | RedisWatcher] = [
+            *self.postgres.values(),
+            *self.mongo.values(),
+            *self.kafka.values(),
+            *self.redis.values(),
+        ]
+        for watcher in opened:
+            await watcher.close()
+        self.postgres.clear()
+        self.mongo.clear()
+        self.kafka.clear()
+        self.redis.clear()
+
+
+def reveal(url: str, environment: Environment, resolver: SecretResolver) -> str:
+    def replace(match: re.Match[str]) -> str:
+        alias = match.group(1).strip()
+        try:
+            ref = environment.secrets[alias]
+        except KeyError as exc:
+            raise KeyError(f"secret {alias!r} is not on environment {environment.name}") from exc
+        return resolver.resolve(ref)
+
+    rendered = _SECRET.sub(replace, url)
+    password = urlsplit(rendered).password
+    if password:
+        REDACTOR.register(unquote(password))
+    return rendered
+
+
+def _connection(environment: Environment, name: str) -> Connection:
+    try:
+        return environment.connections[name]
+    except KeyError as exc:
+        raise KeyError(f"environment {environment.name!r} has no connection {name!r}") from exc
+
+
+def _one(environment: Environment, kind: str) -> tuple[str, Connection]:
+    found = [(name, item) for name, item in environment.connections.items() if item.kind == kind]
+    if len(found) != 1:
+        raise KeyError(f"environment {environment.name!r} needs exactly one {kind} connection")
+    return found[0]
+
+
+_hub: Hub | None = None
+
+
+def get_hub() -> Hub:
+    global _hub
+    if _hub is None:
+        _hub = Hub()
+    return _hub
+
+
+async def close_hub() -> None:
+    global _hub
+    if _hub is not None:
+        await _hub.close()
+        _hub = None

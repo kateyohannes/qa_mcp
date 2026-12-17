@@ -8,9 +8,13 @@ import respx
 
 from qa_mcp.secrets.logging import configure_logging
 from qa_mcp.server import (
+    arm_watchers,
     cancel_run,
     check_secrets,
+    collect_changes,
     describe_endpoint,
+    docker_health,
+    docker_logs,
     health,
     list_endpoints,
     load_openapi,
@@ -31,7 +35,9 @@ async def test_no_secret_in_tool_output_or_logs(
     monkeypatch.setenv("QA_SECRET", SECRET)
     env_path = tmp_path / "leak.yaml"
     env_path.write_text(
-        "name: leak\nbase_urls: {order-svc: http://order.test}\nconnections: {}\n"
+        "name: leak\nbase_urls: {order-svc: http://order.test}\n"
+        "connections:\n  pg_main:\n    kind: postgres\n"
+        f"    url: postgresql://qa:{SECRET}@127.0.0.1:1/shop\n    read_only: true\n"
         "secrets: {qa: env:QA_SECRET}\n",
         encoding="utf-8",
     )
@@ -92,6 +98,10 @@ body:
     outputs.append(await start_run(str(tmp_path / "missing-suite.yaml"), str(env_path)))
     outputs.append(await run_status("missing"))
     outputs.append(await cancel_run("missing"))
+    outputs.append(await arm_watchers(str(env_path), "pg_main: [orders]\n"))
+    outputs.append(await collect_changes("missing"))
+    outputs.append(await docker_logs("no-such-container", "0"))
+    outputs.append(await docker_health("no-such-container"))
 
     blob = json.dumps(outputs) + logs.getvalue()
     assert SECRET not in blob

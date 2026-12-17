@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 import time
 import uuid
 from typing import Any
@@ -88,14 +89,23 @@ def _redis() -> Redis:
     return _retry("redis", connect)
 
 
+_producer_lock = threading.Lock()
+_shared_producer: KafkaProducer | None = None
+
+
 def _producer() -> KafkaProducer:
-    return _retry(
-        "kafka",
-        lambda: KafkaProducer(
-            bootstrap_servers=KAFKA_BOOTSTRAP,
-            api_version_auto_timeout_ms=2000,
-        ),
-    )
+    global _shared_producer
+    with _producer_lock:
+        if _shared_producer is not None:
+            return _shared_producer
+        _shared_producer = _retry(
+            "kafka",
+            lambda: KafkaProducer(
+                bootstrap_servers=KAFKA_BOOTSTRAP,
+                api_version_auto_timeout_ms=2000,
+            ),
+        )
+        return _shared_producer
 
 
 @app.get("/health")
@@ -123,19 +133,22 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
     if delay:
         time.sleep(delay / 1000)
 
+    traceparent = _traceparent(request)
+    trace_id = traceparent.split("-")[1] if traceparent.count("-") >= 2 else None
     with _db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO orders (event_id, qty, status) VALUES (%s, %s, 'created') RETURNING id",
-                (body.event_id, body.qty),
+                "INSERT INTO orders (event_id, qty, status, trace_id) "
+                "VALUES (%s, %s, 'created', %s) RETURNING id",
+                (body.event_id, body.qty, trace_id),
             )
             row = cur.fetchone()
             if row is None:
                 raise RuntimeError("insert did not return an id")
             order_id = int(row[0])
             cur.execute(
-                "UPDATE seats SET available = available - %s WHERE event_id = %s",
-                (body.qty, body.event_id),
+                "UPDATE seats SET available = available - %s, trace_id = %s WHERE event_id = %s",
+                (body.qty, trace_id, body.event_id),
             )
         conn.commit()
 
@@ -143,10 +156,14 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
         _redis().decrby(f"event:{body.event_id}:available", body.qty)
 
     _mongo()["audit"]["logs"].insert_one(
-        {"order_id": order_id, "event_id": body.event_id, "qty": body.qty, "op": "insert"}
+        {
+            "order_id": order_id,
+            "event_id": body.event_id,
+            "qty": body.qty,
+            "op": "insert",
+            "trace_id": trace_id,
+        }
     )
-
-    traceparent = _traceparent(request)
     payload = f'{{"id":{order_id},"event_id":{body.event_id},"qty":{body.qty}}}'.encode()
     producer = _producer()
     producer.send(
@@ -155,10 +172,9 @@ def create_order(body: OrderIn, request: Request) -> OrderOut | JSONResponse:
         headers=[("traceparent", traceparent.encode())],
     )
     producer.flush(timeout=5)
-    producer.close()
 
     if _flag("BUG_ERROR_LOG"):
-        log.error("ERROR order %s processed with injected failure", order_id)
+        log.error("ERROR order %s trace_id=%s processed with injected failure", order_id, trace_id)
 
     if _flag("BUG_WRONG_SCHEMA"):
         return JSONResponse({"order_id": order_id, "status": "created"}, status_code=201)

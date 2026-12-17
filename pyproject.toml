@@ -8,6 +8,8 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "aiodocker>=0.27.0",
+    "aiokafka>=0.15.0",
     "aiosqlite>=0.22.1",
     "fastjsonschema>=2.22.3",
     "httpx>=0.29.0",
@@ -18,11 +20,17 @@ dependencies = [
     "jsonschema>=4.26.0",
     "junit-xml>=1.9",
     "mcp[cli]",
+    "motor>=3.7.1",
+    "nats-py>=2.17.0",
     "openapi-spec-validator>=0.9.0",
+    "oracledb>=26.2.0",
     "prance>=26.7.19.0",
+    "psycopg2-binary>=2.9.13",
+    "psycopg[binary]>=3.3.10",
     "pydantic",
     "python-dotenv>=1.2.4",
     "pyyaml",
+    "redis>=5",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog",
     "typer>=0.29.4",
@@ -55,7 +63,7 @@ files = ["src", "scripts"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["hvac", "jsonref", "prance", "jsonschema", "jsonschema.*", "junit_xml"]
+module = ["hvac", "jsonref", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "psycopg2", "psycopg2.*", "oracledb"]
 ignore_missing_imports = true
 
 [dependency-groups]

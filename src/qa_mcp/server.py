@@ -1,5 +1,7 @@
 """MCP entrypoint. Tools stay deterministic; the agent plans and reads results."""
 
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import yaml
@@ -10,6 +12,8 @@ from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Scenario, Step
 from qa_mcp.config.validate import validate_scenario_text, validate_service_map_text
 from qa_mcp.engine.runs import get_engine
+from qa_mcp.infra.docker import docker_health as read_docker_health
+from qa_mcp.infra.docker import docker_logs as read_docker_logs
 from qa_mcp.runner.scenario import execute_scenario
 from qa_mcp.secrets.guard import guarded
 from qa_mcp.secrets.logging import configure_logging
@@ -19,8 +23,12 @@ from qa_mcp.spec.openapi import SPECS
 from qa_mcp.spec.openapi import describe_endpoint as describe_endpoint_spec
 from qa_mcp.spec.openapi import list_endpoints as list_endpoints_spec
 from qa_mcp.spec.openapi import load_openapi as load_openapi_spec
+from qa_mcp.watchers.base import Cursor
+from qa_mcp.watchers.hub import get_hub, reveal
 
 configure_logging()
+
+_ARMS: dict[str, list[tuple[Any, Cursor]]] = {}
 
 # mcp 2 renamed FastMCP to MCPServer. stdio is still the default transport.
 mcp = MCPServer("qa-mcp", version=__version__)
@@ -151,6 +159,82 @@ async def cancel_run(run_id: str) -> dict[str, Any]:
 async def report_summary(run_id: str) -> str:
     """Short markdown summary of a run."""
     return await get_engine().summary(run_id)
+
+
+@mcp.tool()
+@guarded
+async def arm_watchers(env: str, spec: str) -> dict[str, Any]:
+    """Arm watchers for a YAML map of connection name to entities. Returns a cursor id."""
+    environment = load_environment(env)
+    loaded = yaml.safe_load(spec) or {}
+    if not isinstance(loaded, dict):
+        raise ValueError("spec must be a YAML map of connection name to entities")
+    resolver = SecretResolver()
+    hub = get_hub()
+    armed: list[tuple[Any, Cursor]] = []
+    for name, entities in loaded.items():
+        connection = environment.connections[str(name)]
+        names = [str(item) for item in entities] if isinstance(entities, list) else []
+        try:
+            if connection.kind == "mongo":
+                mongo = await hub.open_mongo(str(name), environment, resolver)
+                armed.append((mongo, await mongo.arm(names)))
+            elif connection.kind == "kafka":
+                kafka = await hub.open_kafka(environment, resolver)
+                armed.append((kafka, await kafka.arm(names)))
+            elif connection.kind == "redis":
+                redis = await hub.open_redis(environment, resolver)
+                armed.append((redis, await redis.arm(names)))
+            elif connection.kind == "postgres":
+                postgres = await hub.open_postgres(str(name), environment, resolver)
+                armed.append((postgres, await postgres.arm(names)))
+            else:
+                raise ValueError(f"connection {name} kind {connection.kind} cannot be armed")
+        except Exception as exc:
+            shown = reveal(connection.url, environment, resolver)
+            raise RuntimeError(f"watcher {name} failed for {shown}: {exc}") from exc
+    cursor_id = uuid.uuid4().hex
+    _ARMS[cursor_id] = armed
+    return {"cursor_id": cursor_id}
+
+
+@mcp.tool()
+@guarded
+async def collect_changes(cursor_id: str, wait_seconds: float = 0) -> dict[str, Any]:
+    """Return change events since a cursor, grouped by entity and capped at 100."""
+    try:
+        armed = _ARMS[cursor_id]
+    except KeyError as exc:
+        raise KeyError(f"unknown cursor {cursor_id}") from exc
+    if wait_seconds > 0:
+        import asyncio
+
+        await asyncio.sleep(wait_seconds)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    until = datetime.now(UTC)
+    for watcher, cursor in armed:
+        for event in await watcher.collect(cursor, until):
+            grouped.setdefault(event.entity, [])
+            if sum(len(items) for items in grouped.values()) < 100:
+                grouped[event.entity].append(event.model_dump(mode="json"))
+    return {"cursor_id": cursor_id, "events": grouped}
+
+
+@mcp.tool()
+@guarded
+async def docker_logs(
+    container: str, since: str, pattern: str | None = None, limit: int = 200
+) -> dict[str, Any]:
+    """Read container logs since a unix timestamp. Lines are truncated and capped."""
+    events = await read_docker_logs(container, float(since), pattern, limit)
+    return {"container": container, "lines": [event.model_dump(mode="json") for event in events]}
+
+
+@mcp.tool()
+@guarded
+async def docker_health(container: str) -> dict[str, str]:
+    """Return a container's Docker health status."""
+    return await read_docker_health(container)
 
 
 def load_scenario_from_step(step: Step, variables: dict[str, Any]) -> Scenario:
