@@ -72,8 +72,11 @@ async def arm_side_effects(
             cursors.append((opened, await opened.arm([expect.table])))
         if step.expect.kafka:
             kafka = await hub.open_kafka(environment, resolver)
-            topics = [item.topic for item in step.expect.kafka]
-            cursors.append((kafka, await kafka.arm(topics)))
+            topics: list[str] = []
+            for item in step.expect.kafka:
+                topics.append(item.topic)
+                topics.extend(dlq_topics(item))
+            cursors.append((kafka, await kafka.arm(sorted(set(topics)))))
         if step.expect.redis:
             redis = await hub.open_redis(environment, resolver)
             keys = [str(_render_value(item.key, context, secret)) for item in step.expect.redis]
@@ -110,13 +113,7 @@ async def collect_side_effects(
     context: dict[str, Any],
     secret: Callable[[str], str],
 ) -> None:
-    window = 2.0
-    if step.expect.kafka:
-        window = max(parse_duration(item.within) for item in step.expect.kafka)
-        if step.expect.rabbit:
-            window = max(window, 12.0)
-        if step.expect.nats:
-            window = max(window, max(parse_duration(item.within) for item in step.expect.nats))
+    window = collect_window(step, environment)
     deadline = time.monotonic() + window
     quiet = 0
     reports: list[EffectReport] = []
@@ -127,7 +124,15 @@ async def collect_side_effects(
             groups = {item.consumed_by for item in step.expect.kafka if item.consumed_by}
             for group in groups:
                 offsets.update(await armed.kafka.committed(group))
-        reports = evaluate(step, events, result.trace_id, context, secret, offsets)
+        reports = evaluate(
+            step,
+            events,
+            result.trace_id,
+            context,
+            secret,
+            offsets,
+            strict=environment.strict_correlation,
+        )
         positive = [item for item in reports if not item.expectation.endswith(" dlq")]
         if all(item.met for item in positive):
             quiet += 1
@@ -156,6 +161,37 @@ async def _events(armed: Armed) -> list[ChangeEvent]:
     return found
 
 
+def collect_window(step: Step, environment: Environment) -> float:
+    """The longest wait any expectation on this step asks for (seconds)."""
+    durations = [2.0]
+    durations.extend(parse_duration(item.within) for item in step.expect.kafka)
+    durations.extend(parse_duration(item.within) for item in step.expect.nats)
+    for item in step.expect.db:
+        if item.within:
+            durations.append(parse_duration(item.within))
+        else:
+            connection = environment.connections.get(item.source)
+            if connection is not None and connection.kind == "cdc":
+                durations.append(10.0)
+    if step.expect.rabbit:
+        durations.append(12.0)
+    return max(durations)
+
+
+def dlq_topics(expect: KafkaExpect) -> list[str]:
+    return list(expect.dlq) if expect.dlq is not None else [f"{expect.topic}.dlq"]
+
+
+def entity_is(entity: str, table: str) -> bool:
+    """`orders` matches `orders`, `public.orders` and `PUBLIC.ORDERS` (CDC names are qualified)."""
+    if entity == table:
+        return True
+    left, right = entity.lower(), table.lower()
+    if left == right:
+        return True
+    return "." not in right and left.endswith("." + right)
+
+
 def evaluate(
     step: Step,
     events: list[ChangeEvent],
@@ -163,19 +199,22 @@ def evaluate(
     context: dict[str, Any],
     secret: Callable[[str], str],
     offsets: dict[tuple[str, int], int],
+    *,
+    strict: bool = False,
 ) -> list[EffectReport]:
     reports: list[EffectReport] = []
     for db_expect in step.expect.db:
-        reports.append(_db(db_expect, events, trace_id, context, secret))
+        reports.append(_db(db_expect, events, trace_id, context, secret, strict))
     for kafka_expect in step.expect.kafka:
-        reports.append(_kafka(kafka_expect, events, trace_id, context, secret, offsets))
-        reports.append(_dlq(kafka_expect, events, trace_id, context))
+        report, originals = _kafka(kafka_expect, events, trace_id, context, secret, offsets, strict)
+        reports.append(report)
+        reports.append(_dlq(kafka_expect, events, trace_id, originals))
     for redis_expect in step.expect.redis:
-        reports.append(_redis(redis_expect, events, trace_id, context, secret))
+        reports.append(_redis(redis_expect, events, trace_id, context, secret, strict))
     for rabbit_expect in step.expect.rabbit:
         reports.append(_rabbit(rabbit_expect, events))
     for nats_expect in step.expect.nats:
-        reports.append(_nats(nats_expect, events))
+        reports.append(_nats(nats_expect, events, trace_id, context, secret, strict))
     for log_expect in step.expect.logs:
         reports.append(_logs(log_expect, events))
     return reports
@@ -187,6 +226,7 @@ def _db(
     trace_id: str,
     context: dict[str, Any],
     secret: Callable[[str], str],
+    strict: bool = False,
 ) -> EffectReport:
     label = f"{expect.source} {expect.table} {expect.op}"
     pool = [
@@ -194,10 +234,10 @@ def _db(
         for event in events
         if event.kind == "db"
         and event.source == expect.source
-        and event.entity == expect.table
+        and entity_is(event.entity, expect.table)
         and event.op == expect.op
     ]
-    narrowed = _narrow(pool, trace_id)
+    narrowed = _narrow(pool, trace_id, strict)
     rendered = _render_value(expect.match, context, secret)
     matched = [
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
@@ -213,12 +253,13 @@ def _kafka(
     context: dict[str, Any],
     secret: Callable[[str], str],
     offsets: dict[tuple[str, int], int],
-) -> EffectReport:
+    strict: bool = False,
+) -> tuple[EffectReport, list[ChangeEvent]]:
     label = f"kafka {expect.topic}"
     if expect.consumed_by:
         label += f" consumed_by {expect.consumed_by}"
     pool = [event for event in events if event.kind == "kafka" and event.entity == expect.topic]
-    narrowed = _narrow(pool, trace_id)
+    narrowed = _narrow(pool, trace_id, strict)
     rendered = _render_value(expect.match, context, secret)
     matched = [
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
@@ -231,21 +272,26 @@ def _kafka(
     met = False
     if matched:
         met = all(_message_consumed(event, offsets) for event in matched)
-    return _report(label, met, matched, [event for event in pool if event not in matched])
+    report = _report(label, met, matched, [event for event in pool if event not in matched])
+    return report, matched
 
 
 def _dlq(
-    expect: KafkaExpect, events: list[ChangeEvent], trace_id: str, context: dict[str, Any]
+    expect: KafkaExpect,
+    events: list[ChangeEvent],
+    trace_id: str,
+    originals: list[ChangeEvent],
 ) -> EffectReport:
+    """A dead-lettered copy carries this step's trace_id or the same payload as our message."""
     label = f"kafka {expect.topic} dlq"
-    topics = {f"{expect.topic}.dlq", "order.dlq"}
+    topics = set(dlq_topics(expect))
     pool = [event for event in events if event.kind == "kafka" and event.entity in topics]
-    order_id = context.get("order_id")
+    payloads = [event.after for event in originals if event.after]
     bad = [
         event
         for event in pool
-        if event.trace_id == trace_id
-        or (order_id is not None and _values_equal((event.after or {}).get("id"), order_id))
+        if (trace_id and event.trace_id == trace_id)
+        or (event.after is not None and event.after in payloads)
     ]
     return _report(label, not bad, bad, [])
 
@@ -256,6 +302,7 @@ def _redis(
     trace_id: str,
     context: dict[str, Any],
     secret: Callable[[str], str],
+    strict: bool = False,
 ) -> EffectReport:
     key = str(_render_value(expect.key, context, secret))
     label = f"redis {key} {expect.op}"
@@ -264,18 +311,32 @@ def _redis(
         for event in events
         if event.kind == "redis" and event.entity == key and ops_match(expect.op, event.op)
     ]
-    matched = _narrow(pool, trace_id)
+    matched = _narrow(pool, trace_id, strict)
     return _report(label, bool(matched), matched, [event for event in pool if event not in matched])
 
 
-def _nats(expect: NatsExpect, events: list[ChangeEvent]) -> EffectReport:
+def _nats(
+    expect: NatsExpect,
+    events: list[ChangeEvent],
+    trace_id: str = "",
+    context: dict[str, Any] | None = None,
+    secret: Callable[[str], str] | None = None,
+    strict: bool = False,
+) -> EffectReport:
     label = f"nats {expect.subject}"
     if expect.consumed_by:
         label += f" consumed_by {expect.consumed_by}"
-    matched = [
+    pool = [
         event
         for event in events
         if event.kind == "nats" and event.entity == expect.subject and event.op == "publish"
+    ]
+    narrowed = _narrow(pool, trace_id, strict)
+    rendered: object = {}
+    if expect.match:
+        rendered = _render_value(expect.match, context or {}, secret or (lambda alias: alias))
+    matched = [
+        event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
     ]
     met = bool(matched)
     if expect.consumed_by:
@@ -317,11 +378,13 @@ def _message_consumed(event: ChangeEvent, offsets: dict[tuple[str, int], int]) -
     return is_consumed(offsets.get((event.entity, partition)), offset)
 
 
-def _narrow(events: list[ChangeEvent], trace_id: str) -> list[ChangeEvent]:
+def _narrow(events: list[ChangeEvent], trace_id: str, strict: bool = False) -> list[ChangeEvent]:
+    """Prefer events with this step's trace. Without strict, fall back to untraced events
+    (then `match` fields must do the correlation). Events traced to another step never match."""
     if not trace_id:
         return events
     own = [event for event in events if event.trace_id == trace_id]
-    if own:
+    if own or strict:
         return own
     return [event for event in events if not event.trace_id]
 

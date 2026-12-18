@@ -1,5 +1,7 @@
 # Prompt: fix the 2026-12-17 code audit blockers
 
+> **Status (2026-12-17 end-to-end fix):** implemented in the working tree (see `docs/AUDIT.md`, last section). Remaining: run the integration tests on the test bed, then the human tasks.
+>
 > **Progress:** B1–B7 and H1–H4 are in the working tree at version 0.2.0. Tool results no longer include the approval code.
 > Still human: the 24-hour soak, three Jenkins nights, the real ticketing eval, the Claude Code deny rule, and the release tags.
 > Debezium Connect is the `cdc` profile. A purchase scenario does not yet assert `pg_cdc`, and there is no `@pytest.mark.oracle` test.

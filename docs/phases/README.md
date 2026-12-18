@@ -33,6 +33,6 @@ Phase 9 is not started ([prompt](../prompts/phase-9-journey-testing.md)).
 | `BUG_500_ON_NEGATIVE_QTY` | 8.1 | 8.1 (Schemathesis) |
 | `BUG_IDOR` | 8.4 | 8.4 (security checks) |
 | `BUG_NOTIF_NO_CONSUME` | 9 | 9 (consume hop) |
-| `BUG_NOTIF_WRONG_USER` | 9 | 9 (db hop check) |
+| `BUG_NOTIF_WRONG_DATA` | 9 | 9 (db hop check) |
 | `BUG_NOTIF_NO_PUBLISH` | 9 | 9 (publish hop) |
 | `BUG_NOTIF_SLOW_MS` | 9 | 9 (consume hop timeout) |

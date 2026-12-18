@@ -9,14 +9,14 @@
             "mongo",
             "oracle",
             "oracle_poll",
-            "cdc",
             "mysql",
             "kafka",
             "nats",
             "redis",
             "rabbit",
             "docker",
-            "vault"
+            "vault",
+            "cdc"
           ],
           "title": "Kind",
           "type": "string"
@@ -31,8 +31,9 @@
           "type": "boolean"
         },
         "options": {
-          "type": "object",
-          "title": "Options"
+          "additionalProperties": true,
+          "title": "Options",
+          "type": "object"
         }
       },
       "required": [
@@ -40,6 +41,149 @@
         "url"
       ],
       "title": "Connection",
+      "type": "object"
+    },
+    "IdorResource": {
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "title": "Create",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "id_path": {
+          "default": "$.id",
+          "title": "Id Path",
+          "type": "string"
+        },
+        "read": {
+          "title": "Read",
+          "type": "string"
+        },
+        "update": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Update"
+        },
+        "delete": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delete"
+        }
+      },
+      "required": [
+        "create",
+        "read"
+      ],
+      "title": "IdorResource",
+      "type": "object"
+    },
+    "LoginCall": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "title": "Call",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "extract": {
+          "default": "$.access_token",
+          "title": "Extract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call"
+      ],
+      "title": "LoginCall",
+      "type": "object"
+    },
+    "SecurityConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "users": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SecurityUser"
+          },
+          "title": "Users",
+          "type": "object"
+        },
+        "auth_header": {
+          "default": "Authorization: Bearer {token}",
+          "title": "Auth Header",
+          "type": "string"
+        },
+        "idor_resources": {
+          "items": {
+            "$ref": "#/$defs/IdorResource"
+          },
+          "title": "Idor Resources",
+          "type": "array"
+        },
+        "mass_assignment_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mass Assignment Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "users"
+      ],
+      "title": "SecurityConfig",
+      "type": "object"
+    },
+    "SecurityUser": {
+      "additionalProperties": false,
+      "properties": {
+        "login": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LoginCall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        }
+      },
+      "title": "SecurityUser",
       "type": "object"
     }
   },
@@ -95,9 +239,10 @@
       "title": "Strict Drift",
       "type": "boolean"
     },
-    "security": {
-      "type": "object",
-      "title": "Security"
+    "strict_correlation": {
+      "default": false,
+      "title": "Strict Correlation",
+      "type": "boolean"
     },
     "concurrency_per_service": {
       "additionalProperties": {
@@ -105,6 +250,29 @@
       },
       "title": "Concurrency Per Service",
       "type": "object"
+    },
+    "security": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SecurityConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "service_map": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Service Map"
     }
   },
   "required": [

@@ -199,6 +199,46 @@ services:
       timeout: 5s
       retries: 20
 
+  notification-svc:
+    build: ./demo-services/notification-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      KAFKA_BOOTSTRAP: redpanda:9092
+      BUG_NOTIF_NO_CONSUME: ${BUG_NOTIF_NO_CONSUME:-0}
+      BUG_NOTIF_WRONG_DATA: ${BUG_NOTIF_WRONG_DATA:-0}
+      BUG_NOTIF_NO_PUBLISH: ${BUG_NOTIF_NO_PUBLISH:-0}
+      BUG_NOTIF_SLOW_MS: ${BUG_NOTIF_SLOW_MS:-0}
+    ports: ["8003:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  connect-oracle:
+    build: ./debezium
+    profiles: ["oracle-cdc"]
+    ports: ["8084:8083"]
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: qa-debezium-oracle
+      CONFIG_STORAGE_TOPIC: debezium_oracle_configs
+      OFFSET_STORAGE_TOPIC: debezium_oracle_offsets
+      STATUS_STORAGE_TOPIC: debezium_oracle_statuses
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      oracle:
+        condition: service_healthy
+
   connect:
     image: quay.io/debezium/connect:3.0.0.Final
     profiles: ["cdc"]

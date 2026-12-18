@@ -92,6 +92,19 @@ async def _one(
     resolver: SecretResolver,
 ) -> StepResult:
     armed = None
+    journey = None
+    if step.journey == "auto":
+        from qa_mcp.journey.run import prepare
+
+        try:
+            journey = await prepare(step, environment, resolver, context, secret)
+        except Exception as exc:
+            return StepResult(
+                name=step.name,
+                ok=False,
+                failures=[Failure(kind="error", detail=f"journey: {exc}")],
+                request=RedactedRequest(method="", url=""),
+            )
     if has_side_effects(step):
         try:
             armed = await arm_side_effects(step, environment, resolver, context, secret)
@@ -114,6 +127,8 @@ async def _one(
     spec: LoadedSpec | None = SPECS.get(step.service) if step.service else None
     if spec is None and len(SPECS) == 1 and len(environment.base_urls) == 1:
         spec = next(iter(SPECS.values()))
+    capture: dict[str, object] = {}
+    started = time.monotonic()
     result = await execute_step(
         step,
         base_url=base_url,
@@ -121,9 +136,14 @@ async def _one(
         client=http,
         spec=spec,
         secret=secret,
+        capture=capture,
     )
     if armed is not None:
         await collect_side_effects(armed, step, result, environment, context, secret)
+    if journey is not None:
+        from qa_mcp.journey.run import finish
+
+        await finish(journey, step, result, capture, context, secret, started)
     return result
 
 

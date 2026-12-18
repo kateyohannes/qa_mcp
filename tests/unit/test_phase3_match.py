@@ -28,7 +28,14 @@ def _step() -> Step:
                     },
                     {"source": "pg_main", "table": "seats", "op": "UPDATE", "count": 2},
                 ],
-                "kafka": [{"topic": "order.created", "consumed_by": "payment-svc", "within": "5s"}],
+                "kafka": [
+                    {
+                        "topic": "order.created",
+                        "consumed_by": "payment-svc",
+                        "within": "5s",
+                        "dlq": ["order.dlq"],
+                    }
+                ],
                 "redis": [{"key": "event:{{ event_id }}:available", "op": "decr"}],
                 "logs": [{"container": "order-svc", "no_match": "ERROR|panic"}],
             }

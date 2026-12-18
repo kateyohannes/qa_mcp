@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (end-to-end gap fixes)
+
+- `journey: auto`: one API call is followed hop by hop from the service map (`routes`, `on_consume`), with per-hop timeouts, payload-to-row `check`s, strict correlation, a timeline in the reports, one JUnit case per hop, and the `plan_journey` / `get_journey` tools.
+- Test bed: `notification-svc` with `BUG_NOTIF_*` switches. The service map example is schema v2.
+- CDC: the watcher uses manual partition assignment and picks up new Debezium topics. The Debezium Postgres connector is registered by `seed.sh` (cdc profile). Oracle LogMiner setup with the `oracle-cdc` profile.
+- Side effects: windows honour every `within` (NATS-only and CDC steps no longer stop at 2s). NATS `match` works. DLQ topics are configurable (`dlq:`) and matched by payload. CDC table names match unqualified tables. `strict_correlation` option.
+- `apply_map_patch` fails fast for unknown or invalid patch ids.
+
 ## 0.2.0
 
 Safety and scale fixes from the 2026-12-17 code audit.

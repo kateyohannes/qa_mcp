@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status (revalidated at `070185d`, v0.2.0): safety blockers B1–B5 and B7 plus H1–H4 fixed. B6 CDC partly done (not proven end to end). Usable on the test bed and non-production environments. Not v1.0.** Human tasks: deny rules for `qa-mcp-cli approve`/`pending`, real ticketing eval, 24h soak, three Jenkins nights, tags. Phase 9 is ready to start.
+> **Status (2026-12-17 end-to-end fix, uncommitted on top of `5cc909b`): all audit blockers fixed in code, including B6 CDC end to end. Phase 9 dynamic journeys implemented (`journey: auto`). Unit-verified (214 passed). The new integration tests still need a run on the test bed. Not v1.0.** Human tasks: run `pytest -m integration` (with `--profile cdc`), deny rules for `qa-mcp-cli approve`/`pending`, real-flow eval, 24h soak, three Jenkins nights, tags.
 > Details: [docs/AUDIT.md](docs/AUDIT.md). Setup: [docs/START-HERE.md](docs/START-HERE.md).
 
 Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.

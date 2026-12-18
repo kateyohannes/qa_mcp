@@ -249,6 +249,49 @@ async def get_failure_evidence(group_id: str, n: int = 1) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
+def plan_journey(
+    service: str, call: str, map_name: str | None = None, depth: int = 5
+) -> dict[str, Any]:
+    """Show the hops a `journey: auto` step would follow for `service` + `call` (e.g.
+    "POST /orders"), from the service map. Nothing is executed."""
+    from qa_mcp.journey.planner import plan
+    from qa_mcp.journey.run import load_map
+
+    validate_service(service)
+    planned = plan(load_map(map_name), service, call, max(1, min(depth, 20)))
+    return {
+        "route": planned.route,
+        "hops": [
+            {"id": hop.id, "parent": hop.parent, "label": hop.label, "depth": hop.depth}
+            for hop in planned.hops[:100]
+        ],
+        "notes": planned.notes,
+    }
+
+
+@mcp.tool()
+@guarded
+def get_journey(run_id: str, scenario: str, step: str) -> dict[str, Any]:
+    """Hop-by-hop journey timeline for one step of a finished run (capped at 100 hops)."""
+    import json
+
+    path = run_dir(run_id) / "report.json"
+    if not path.is_file():
+        return {"ok": False, "error": f"run {run_id} has no report yet"}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for item in payload.get("scenarios", []):
+        if item.get("scenario") != scenario:
+            continue
+        for found in item.get("steps", []):
+            if found.get("name") == step:
+                hops = list(found.get("journey") or [])
+                first = next((h for h in hops if h.get("status") in {"failed", "timeout"}), None)
+                return {"ok": True, "first_failed": first, "hops": hops[:100]}
+    return {"ok": False, "error": f"no step {step!r} in scenario {scenario!r}"}
+
+
+@mcp.tool()
+@guarded
 def get_service_map(service: str | None = None) -> dict[str, Any]:
     """Service map entries and the flows that mention them."""
     if service is not None:
@@ -388,6 +431,9 @@ def analyze_run(run_id: str) -> str:
         "5. Groups with flaky: true are separate from real defects.\n"
         "   Report their flip_rate and do not treat a retry pass as a new bug.\n"
         "Do not invent evidence; say 'unknown' when evidence is insufficient.\n"
+        "For journey failures (effects starting with 'journey'), call get_journey and name the\n"
+        "FIRST failed hop, the service that owns it, and the mismatch or timeout detail.\n"
+        "Hops after it are 'skipped' because of it, not separate defects.\n"
         "6. Call write_report with that analysis so it is saved on the run."
     )
 

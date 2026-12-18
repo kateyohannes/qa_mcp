@@ -1,5 +1,49 @@
 {
   "$defs": {
+    "ConsumeSpec": {
+      "additionalProperties": false,
+      "description": "What a service does when it consumes a topic. `group` must commit past the message.",
+      "properties": {
+        "group": {
+          "title": "Group",
+          "type": "string"
+        },
+        "within": {
+          "default": "15s",
+          "title": "Within",
+          "type": "string"
+        },
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/WriteSpec"
+          },
+          "title": "Writes",
+          "type": "array"
+        },
+        "publishes": {
+          "items": {
+            "$ref": "#/$defs/PublishSpec"
+          },
+          "title": "Publishes",
+          "type": "array"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
+        "when": {
+          "additionalProperties": true,
+          "title": "When",
+          "type": "object"
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "title": "ConsumeSpec",
+      "type": "object"
+    },
     "LibraryEntry": {
       "additionalProperties": false,
       "properties": {
@@ -26,6 +70,38 @@
       "title": "LibraryEntry",
       "type": "object"
     },
+    "PublishSpec": {
+      "additionalProperties": false,
+      "description": "A message this route or consumer must publish.",
+      "properties": {
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        },
+        "key": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Key",
+          "type": "object"
+        },
+        "check": {
+          "additionalProperties": true,
+          "title": "Check",
+          "type": "object"
+        },
+        "within": {
+          "default": "10s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "PublishSpec",
+      "type": "object"
+    },
     "RepoRef": {
       "additionalProperties": false,
       "properties": {
@@ -43,6 +119,27 @@
         "local_path"
       ],
       "title": "RepoRef",
+      "type": "object"
+    },
+    "RouteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/WriteSpec"
+          },
+          "title": "Writes",
+          "type": "array"
+        },
+        "publishes": {
+          "items": {
+            "$ref": "#/$defs/PublishSpec"
+          },
+          "title": "Publishes",
+          "type": "array"
+        }
+      },
+      "title": "RouteSpec",
       "type": "object"
     },
     "ServiceEntry": {
@@ -154,9 +251,82 @@
           },
           "title": "Secrets",
           "type": "object"
+        },
+        "routes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RouteSpec"
+          },
+          "title": "Routes",
+          "type": "object"
+        },
+        "on_consume": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ConsumeSpec"
+          },
+          "title": "On Consume",
+          "type": "object"
         }
       },
       "title": "ServiceEntry",
+      "type": "object"
+    },
+    "WriteSpec": {
+      "additionalProperties": false,
+      "description": "A row this route or consumer must write. `key` finds the row; `check` verifies it.\n\nExpressions: `$.request.*`, `$.response.*`, `$.event.*` (the consumed message),\n`{{ var }}` (scenario context), or a literal.",
+      "properties": {
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "op": {
+          "default": "INSERT",
+          "enum": [
+            "INSERT",
+            "UPDATE",
+            "DELETE"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Key",
+          "type": "object"
+        },
+        "check": {
+          "additionalProperties": true,
+          "title": "Check",
+          "type": "object"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "within": {
+          "default": "10s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "table"
+      ],
+      "title": "WriteSpec",
       "type": "object"
     }
   },

@@ -17,6 +17,8 @@ body { font-family: ui-sans-serif, sans-serif; margin: 2rem; }
 .fail { color: #9b1c1c; }
 .pass { color: #166534; }
 details { margin: 0.5rem 0; }
+.hops { margin: 0.25rem 0 0.5rem 1rem; font-size: 0.9em; }
+.skip { color: #6b7280; }
 </style>
 </head>
 <body>
@@ -37,6 +39,19 @@ details { margin: 0.5rem 0; }
 {% for failure in step.failures %}
 <div>{{ failure.kind }}: {{ failure.detail }}</div>
 {% endfor %}
+{% if step.journey %}
+<ol class="hops">
+{% for hop in step.journey %}
+{% set bad = hop.status in ['failed', 'timeout'] %}
+<li class="{{ 'pass' if hop.status == 'passed' else ('fail' if bad else 'skip') }}">
+{{ '✅' if hop.status == 'passed' else ('❌' if bad else '⏭') }}
+{{ hop.label }} — {{ hop.status }}
+{% if hop.hop_latency_ms is not none %}({{ hop.hop_latency_ms }}ms){% endif %}
+{% if hop.detail %}: {{ hop.detail }}{% endif %}
+</li>
+{% endfor %}
+</ol>
+{% endif %}
 </li>
 {% endfor %}
 </ul>
@@ -83,12 +98,33 @@ def junit_xml(payload: dict[str, Any]) -> str:
                 )
                 case.add_failure_info(message=message, output=message)
             cases.append(case)
+            cases.extend(_hop_cases(scenario["scenario"], step))
         if not cases and not scenario["ok"]:
             case = TestCase(scenario["scenario"], classname=scenario["scenario"], elapsed_sec=0)
             case.add_failure_info(message=scenario.get("error") or "failed")
             cases.append(case)
         suites.append(TestSuite(scenario["scenario"], cases))
     return str(to_xml_report_string(suites))
+
+
+def _hop_cases(scenario: str, step: dict[str, Any]) -> list[TestCase]:
+    """One JUnit testcase per journey hop: `step › hop label`."""
+    cases: list[TestCase] = []
+    for hop in step.get("journey") or []:
+        latency = hop.get("hop_latency_ms")
+        case = TestCase(
+            f"{step['name']} › {hop.get('label')}",
+            classname=scenario,
+            elapsed_sec=float(latency) / 1000 if isinstance(latency, (int, float)) else 0,
+        )
+        status = hop.get("status")
+        detail = str(hop.get("detail") or status)
+        if status in {"failed", "timeout"}:
+            case.add_failure_info(message=f"{status}: {detail}", output=detail)
+        elif status in {"skipped", "not_applicable", "pending"}:
+            case.add_skipped_info(message=f"{status}: {detail}")
+        cases.append(case)
+    return cases
 
 
 def html_report(payload: dict[str, Any]) -> str:

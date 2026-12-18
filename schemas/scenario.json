@@ -76,6 +76,18 @@
           ],
           "default": null,
           "title": "Count"
+        },
+        "within": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Within"
         }
       },
       "required": [
@@ -157,6 +169,13 @@
           "title": "Rabbit",
           "type": "array"
         },
+        "nats": {
+          "items": {
+            "$ref": "#/$defs/NatsExpect"
+          },
+          "title": "Nats",
+          "type": "array"
+        },
         "logs": {
           "items": {
             "$ref": "#/$defs/LogExpect"
@@ -201,6 +220,21 @@
           "default": false,
           "title": "Schema",
           "type": "boolean"
+        },
+        "dlq": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dlq"
         }
       },
       "required": [
@@ -245,6 +279,54 @@
         "container"
       ],
       "title": "LogExpect",
+      "type": "object"
+    },
+    "NatsExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
+        },
+        "consumed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumed By"
+        },
+        "within": {
+          "default": "5s",
+          "title": "Within",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        }
+      },
+      "required": [
+        "subject"
+      ],
+      "title": "NatsExpect",
       "type": "object"
     },
     "RabbitExpect": {
@@ -335,6 +417,41 @@
         },
         "expect": {
           "$ref": "#/$defs/Expect"
+        },
+        "journey": {
+          "default": "off",
+          "enum": [
+            "off",
+            "auto"
+          ],
+          "title": "Journey",
+          "type": "string"
+        },
+        "journey_depth": {
+          "default": 5,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Journey Depth",
+          "type": "integer"
+        },
+        "journey_map": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Journey Map"
+        },
+        "journey_overrides": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Journey Overrides",
+          "type": "object"
         }
       },
       "required": [

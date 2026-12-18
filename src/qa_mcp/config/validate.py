@@ -72,9 +72,15 @@ def validate_service_map_text(yaml_text: str) -> ValidationResult:
 
     known = set(service_map.services) | set(service_map.libraries)
     errors: list[dict[str, str]] = []
+    warnings: list[str] = []
     published = set(service_map.external_topics)
     for entry in service_map.services.values():
         published.update(entry.publishes)
+        for route_spec in entry.routes.values():
+            published.update(item.topic for item in route_spec.publishes)
+        for consume_spec in entry.on_consume.values():
+            published.update(item.topic for item in consume_spec.publishes)
+    errors.extend(_journey_errors(service_map, published, warnings))
     for service, entry in service_map.services.items():
         for dep in entry.depends_on:
             if dep not in known:
@@ -113,10 +119,71 @@ def validate_service_map_text(yaml_text: str) -> ValidationResult:
         return {"ok": False, "errors": errors}
     result: ValidationResult = {"ok": True}
     if "oracle_poll" in yaml_text or re.search(r"kind:\s*oracle\b", yaml_text):
-        result["warnings"] = [
-            "oracle_poll is a dev fallback only; use a cdc connection for Debezium"
-        ]
+        warnings.append("oracle_poll is a dev fallback only; use a cdc connection for Debezium")
+    if warnings:
+        result["warnings"] = warnings
     return result
+
+
+_ROUTE = re.compile(r"^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /\S*$")
+
+
+def _journey_errors(
+    service_map: ServiceMap, published: set[str], warnings: list[str]
+) -> list[dict[str, str]]:
+    """Phase 9 checks: route keys, consumed topics are published, expressions parse."""
+    from qa_mcp.journey.expr import valid
+
+    errors: list[dict[str, str]] = []
+    consumed: set[str] = set()
+
+    def expressions(path: str, values: dict[str, object]) -> None:
+        for field, expression in values.items():
+            problem = valid(expression)
+            if problem:
+                errors.append({"path": f"{path}.{field}", "msg": problem})
+
+    def outputs(path: str, writes: list[Any], publishes: list[Any]) -> None:
+        for index, write in enumerate(writes):
+            expressions(f"{path}.writes.{index}.key", dict(write.key))
+            expressions(f"{path}.writes.{index}.check", write.check)
+        for index, publish in enumerate(publishes):
+            expressions(f"{path}.publishes.{index}.key", dict(publish.key))
+            expressions(f"{path}.publishes.{index}.check", publish.check)
+            if not publish.key:
+                warnings.append(
+                    f"{path}.publishes.{index}: no key; the hop matches by trace id only"
+                )
+
+    for service, entry in service_map.services.items():
+        for route, spec in entry.routes.items():
+            path = f"services.{service}.routes.{route}"
+            if not _ROUTE.match(route):
+                errors.append({"path": path, "msg": "route must look like 'POST /orders'"})
+            outputs(path, spec.writes, spec.publishes)
+        for topic, consume in entry.on_consume.items():
+            path = f"services.{service}.on_consume.{topic}"
+            consumed.add(topic)
+            if topic not in published:
+                errors.append(
+                    {"path": path, "msg": f"topic {topic!r} is not published or marked external"}
+                )
+            expressions(f"{path}.when", consume.when)
+            outputs(path, consume.writes, consume.publishes)
+    journey_topics: set[str] = set()
+    for entry in service_map.services.values():
+        for route_spec in entry.routes.values():
+            journey_topics.update(item.topic for item in route_spec.publishes)
+        for consume_spec in entry.on_consume.values():
+            journey_topics.update(item.topic for item in consume_spec.publishes)
+    for service, entry in service_map.services.items():
+        for topic in entry.consumes:
+            if topic in journey_topics and topic not in entry.on_consume:
+                warnings.append(
+                    f"{service} consumes {topic!r} but has no on_consume entry; "
+                    "journeys stop at that topic"
+                )
+    return errors
 
 
 def _overlap_errors(service_map: ServiceMap) -> list[dict[str, str]]:

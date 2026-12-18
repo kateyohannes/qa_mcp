@@ -107,7 +107,7 @@ class NatsWatcher:
                         kind="nats",
                         entity=str(msg.subject),
                         op="publish",
-                        after={"data": data},
+                        after=_payload(data),
                         ts=datetime.now(UTC),
                         raw={"seq": seq, "stream": stream},
                     )
@@ -145,7 +145,20 @@ class NatsWatcher:
                 kind="nats",
                 entity=str(msg.subject),
                 op="publish",
-                after={"data": data},
+                after=_payload(data),
                 ts=datetime.now(UTC),
             )
         )
+
+
+def _payload(data: str) -> dict[str, object]:
+    """JSON objects become fields (so `match` works); anything else stays under `data`."""
+    import json
+
+    try:
+        loaded = json.loads(data)
+    except ValueError:
+        return {"data": data}
+    if isinstance(loaded, dict):
+        return {str(key): value for key, value in loaded.items()}
+    return {"data": data}

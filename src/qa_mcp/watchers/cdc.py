@@ -1,15 +1,26 @@
-"""Debezium change events from Kafka. A table APP.ORDERS maps to <prefix>.APP.ORDERS."""
+"""Debezium change events from Kafka. A table APP.ORDERS maps to <prefix>.APP.ORDERS.
+
+Design (fixes from the 2026-12-17 end-to-end review):
+- manual partition assignment, no consumer group, so several qa-mcp instances never split partitions
+- every arm adds its tables' topics; earlier topics keep their read position
+- a topic that already exists at arm time is read from its end, and the end offsets are the
+  cursor floors (nothing published before arm can match)
+- a topic that doesn't exist yet (Debezium creates topics on the first change) is picked up by
+  a metadata refresh and read from offset 0
+"""
 
 import asyncio
 import json
 from datetime import datetime
 from typing import Any
 
-from aiokafka import AIOKafkaConsumer
+from aiokafka import AIOKafkaConsumer, TopicPartition
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.debezium import parse_debezium
 from qa_mcp.watchers.ring import Ring
+
+_REFRESH_S = 1.0
 
 
 def cdc_topic(prefix: str, table: str) -> str:
@@ -21,7 +32,7 @@ def cdc_topic(prefix: str, table: str) -> str:
 
 
 class CdcWatcher:
-    """Reads Debezium envelopes. `accept` is the in-process path used by tests."""
+    """Reads Debezium envelopes. `accept` is also the in-process path used by unit tests."""
 
     def __init__(
         self,
@@ -38,8 +49,20 @@ class CdcWatcher:
         self.ring = Ring()
         self._consumer: AIOKafkaConsumer | None = None
         self._task: asyncio.Task[None] | None = None
+        self._lock = asyncio.Lock()
+        self._topics: set[str] = set()
+        self._next: dict[TopicPartition, int] = {}
+        self._waiting: set[str] = set()
+        self._stop = asyncio.Event()
 
-    def accept(self, message: dict[str, Any]) -> ChangeEvent:
+    def accept(
+        self,
+        message: dict[str, Any],
+        *,
+        topic: str | None = None,
+        partition: int | None = None,
+        offset: int | None = None,
+    ) -> ChangeEvent:
         event = parse_debezium(message, source=self.name)
         body = message["payload"] if isinstance(message.get("payload"), dict) else message
         origin = body.get("source") if isinstance(body, dict) else None
@@ -53,51 +76,168 @@ class CdcWatcher:
             trace = event.after.get(self.trace_column)
             if trace is not None:
                 event.trace_id = str(trace)
-        self.ring.append(event)
-        return event
+        raw = dict(event.raw or {})
+        if topic is not None:
+            raw["topic"] = topic
+        if partition is not None:
+            raw["partition"] = partition
+        if offset is not None:
+            raw["offset"] = offset
+        event.raw = raw
+        return self.ring.append(event)
 
     async def start(self) -> None:
         return None
 
     async def arm(self, entities: list[str]) -> Cursor:
-        topics = [cdc_topic(self.prefix, item) for item in entities]
-        if self.brokers and self._consumer is None:
-            self._consumer = AIOKafkaConsumer(
-                *topics,
-                bootstrap_servers=self.brokers,
-                group_id=f"qa-mcp-cdc-{self.name}",
-                auto_offset_reset="latest",
-                enable_auto_commit=False,
-            )
-            await self._consumer.start()
-            self._task = asyncio.create_task(self._loop())
+        topics = sorted({cdc_topic(self.prefix, item) for item in entities})
+        floors: dict[str, int] = {}
+        if self.brokers:
+            async with self._lock:
+                await self._ensure_consumer()
+                floors = await self._add_topics(set(topics))
         return Cursor(
             watcher=self.name,
-            position={"seq": self.ring.seq, "topics": topics},
+            position={"seq": self.ring.seq, "topics": topics, "floors": floors},
         )
 
     async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
         start = position_int(cursor.position, "seq")
-        return [event for event in self.ring.since(start) if event.ts <= until]
+        topics = set(_strings(cursor.position.get("topics")))
+        floors = cursor.position.get("floors")
+        floor_map = floors if isinstance(floors, dict) else {}
+        found: list[ChangeEvent] = []
+        for event in self.ring.since(start):
+            raw = event.raw or {}
+            # Events read from Kafka are bounded by offset floors (Debezium ts_ms is DB time,
+            # which may be skewed from this host); in-process events use the clock.
+            if "offset" not in raw and event.ts > until:
+                continue
+            topic = raw.get("topic")
+            if topics and isinstance(topic, str) and topic not in topics:
+                continue
+            offset = raw.get("offset")
+            floor = floor_map.get(f"{topic}:{raw.get('partition')}")
+            if isinstance(offset, int) and isinstance(floor, int) and offset < floor:
+                continue
+            found.append(event)
+        return found
 
     async def close(self) -> None:
+        self._stop.set()
         if self._task is not None:
             self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
             self._task = None
         if self._consumer is not None:
             await self._consumer.stop()
             self._consumer = None
+        self._topics.clear()
+        self._next.clear()
+        self._waiting.clear()
+
+    async def _ensure_consumer(self) -> None:
+        if self._consumer is not None:
+            return
+        self._stop = asyncio.Event()
+        self._consumer = AIOKafkaConsumer(
+            bootstrap_servers=self.brokers,
+            group_id=None,
+            enable_auto_commit=False,
+            auto_offset_reset="earliest",
+            metadata_max_age_ms=1000,
+        )
+        await self._consumer.start()
+        self._task = asyncio.create_task(self._loop(), name=f"cdc-{self.name}")
+
+    async def _add_topics(self, topics: set[str]) -> dict[str, int]:
+        """Assign the partitions of new topics. Returns end-offset floors for existing ones."""
+        consumer = self._consumer
+        assert consumer is not None
+        new = topics - self._topics
+        self._topics |= topics
+        floors: dict[str, int] = {}
+        if new:
+            known = await consumer.topics()
+            fresh: list[TopicPartition] = []
+            for topic in sorted(new):
+                if topic not in known:
+                    self._waiting.add(topic)
+                    continue
+                for partition in sorted(consumer.partitions_for_topic(topic) or set()):
+                    fresh.append(TopicPartition(topic, partition))
+            if fresh:
+                ends = await consumer.end_offsets(fresh)
+                for tp in fresh:
+                    self._next[tp] = int(ends[tp])
+                self._reassign()
+        for tp, position in self._next.items():
+            if tp.topic in topics:
+                floors[f"{tp.topic}:{tp.partition}"] = position
+        return floors
+
+    def _reassign(self) -> None:
+        consumer = self._consumer
+        assert consumer is not None
+        consumer.assign(list(self._next))
+        for tp, position in self._next.items():
+            consumer.seek(tp, position)
+
+    async def _pick_up_new_topics(self) -> None:
+        consumer = self._consumer
+        if consumer is None or not self._waiting:
+            return
+        known = await consumer.topics()
+        appeared = {topic for topic in self._waiting if topic in known}
+        if not appeared:
+            return
+        for topic in appeared:
+            for partition in consumer.partitions_for_topic(topic) or set():
+                self._next[TopicPartition(topic, partition)] = 0
+        self._waiting -= appeared
+        self._reassign()
 
     async def _loop(self) -> None:
-        consumer = self._consumer
-        if consumer is None:
-            return
-        try:
-            async for record in consumer:
-                payload = record.value
-                if isinstance(payload, bytes):
-                    payload = json.loads(payload.decode("utf-8"))
-                if isinstance(payload, dict):
-                    self.accept(payload)
-        except asyncio.CancelledError:
-            return
+        last_refresh = 0.0
+        loop = asyncio.get_running_loop()
+        while not self._stop.is_set():
+            consumer = self._consumer
+            if consumer is None:
+                return
+            if not self._next:
+                await asyncio.sleep(0.1)
+            async with self._lock:
+                if self._waiting and loop.time() - last_refresh >= _REFRESH_S:
+                    last_refresh = loop.time()
+                    try:
+                        await self._pick_up_new_topics()
+                    except Exception:
+                        pass
+                if not self._next:
+                    continue
+                batches = await consumer.getmany(timeout_ms=200, max_records=200)
+            for tp, records in batches.items():
+                for record in records:
+                    self._next[tp] = int(record.offset) + 1
+                    payload = record.value
+                    if isinstance(payload, bytes):
+                        try:
+                            payload = json.loads(payload.decode("utf-8"))
+                        except ValueError:
+                            continue
+                    if isinstance(payload, dict):
+                        try:
+                            self.accept(
+                                payload,
+                                topic=tp.topic,
+                                partition=tp.partition,
+                                offset=int(record.offset),
+                            )
+                        except (ValueError, KeyError):
+                            continue
+
+
+def _strings(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]

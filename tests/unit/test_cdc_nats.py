@@ -42,3 +42,32 @@ def test_unacked_nats_message_fails_consumed_by() -> None:
     assert report.met is False
     mark_consumed(event, ack_floor=9, seq=9)
     assert _nats(expect, [event]).met is True
+
+
+def test_cdc_collect_respects_offset_floors_and_topics() -> None:
+    from qa_mcp.watchers.base import Cursor
+
+    watcher = CdcWatcher("pg_cdc", "", prefix="cdc")
+    envelope = {
+        "payload": {
+            "op": "c",
+            "source": {"schema": "public", "table": "orders"},
+            "after": {"id": 1},
+            "ts_ms": 1_700_000_000_000,
+        }
+    }
+    watcher.accept(envelope, topic="cdc.public.orders", partition=0, offset=4)
+    cursor = Cursor(
+        watcher="pg_cdc",
+        position={"seq": 0, "topics": ["cdc.public.orders"], "floors": {"cdc.public.orders:0": 5}},
+    )
+    assert watcher.ring.seq == 1
+    old = watcher.ring.since(0)
+    assert old and old[0].raw is not None and old[0].raw["offset"] == 4
+    import asyncio
+
+    assert asyncio.run(watcher.collect(cursor, datetime.now(UTC))) == []
+    watcher.accept(envelope, topic="cdc.public.orders", partition=0, offset=5)
+    watcher.accept(envelope, topic="cdc.public.payments", partition=0, offset=9)
+    found = asyncio.run(watcher.collect(cursor, datetime.now(UTC)))
+    assert [event.raw["offset"] for event in found if event.raw] == [5]

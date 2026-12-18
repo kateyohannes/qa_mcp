@@ -72,8 +72,13 @@ class Environment(Strict):
     allow_production_reads: bool = False
     is_production: bool = False
     strict_drift: bool = False
+    # When true, side effects match only events carrying this step's trace_id
+    # (no fallback to untraced events). Use when every service propagates traceparent.
+    strict_correlation: bool = False
     concurrency_per_service: dict[str, int] = Field(default_factory=dict)
     security: SecurityConfig | None = None
+    # Service map used by `journey: auto` steps (name or allowed path).
+    service_map: str | None = None
 
 
 class DbExpect(Strict):
@@ -82,6 +87,8 @@ class DbExpect(Strict):
     op: Literal["INSERT", "UPDATE", "DELETE"]
     match: dict[str, object] = Field(default_factory=dict)
     count: int | None = None
+    # How long to wait for this row. Default: 2s, or 10s for a cdc (Debezium) source.
+    within: str | None = None
 
 
 class KafkaExpect(Strict):
@@ -90,6 +97,8 @@ class KafkaExpect(Strict):
     within: str = "5s"
     match: dict[str, object] = Field(default_factory=dict)
     schema_: bool = Field(default=False, alias="schema")
+    # Dead-letter topics that must stay free of this message. Default: ["<topic>.dlq"].
+    dlq: list[str] | None = None
 
 
 class RedisExpect(Strict):
@@ -141,6 +150,14 @@ class Step(Strict):
     body: object | None = None
     extract: dict[str, str] = Field(default_factory=dict)
     expect: Expect = Field(default_factory=_empty_expect)
+    # Phase 9: follow routes → writes/publishes → consumers → ... from the service map.
+    journey: Literal["off", "auto"] = "off"
+    journey_depth: int = Field(default=5, ge=1, le=20)
+    # Service map to plan from (name or allowed path). Default: the environment's, else
+    # examples/service-map.yaml.
+    journey_map: str | None = None
+    # Per-hop `within` overrides, keyed by hop label ("notification-svc consumes order.created").
+    journey_overrides: dict[str, str] = Field(default_factory=dict)
 
 
 class ChaosHook(Strict):
@@ -161,6 +178,47 @@ class Scenario(Strict):
     chaos: ChaosHook | None = None
 
 
+class WriteSpec(Strict):
+    """A row this route or consumer must write. `key` finds the row; `check` verifies it.
+
+    Expressions: `$.request.*`, `$.response.*`, `$.event.*` (the consumed message),
+    `{{ var }}` (scenario context), or a literal.
+    """
+
+    source: str
+    table: str
+    op: Literal["INSERT", "UPDATE", "DELETE"] = "INSERT"
+    key: dict[str, str] = Field(default_factory=dict)
+    check: dict[str, object] = Field(default_factory=dict)
+    count: int | None = None
+    within: str = "10s"
+
+
+class PublishSpec(Strict):
+    """A message this route or consumer must publish."""
+
+    topic: str
+    key: dict[str, str] = Field(default_factory=dict)
+    check: dict[str, object] = Field(default_factory=dict)
+    within: str = "10s"
+
+
+class RouteSpec(Strict):
+    writes: list[WriteSpec] = Field(default_factory=list)
+    publishes: list[PublishSpec] = Field(default_factory=list)
+
+
+class ConsumeSpec(Strict):
+    """What a service does when it consumes a topic. `group` must commit past the message."""
+
+    group: str
+    within: str = "15s"
+    writes: list[WriteSpec] = Field(default_factory=list)
+    publishes: list[PublishSpec] = Field(default_factory=list)
+    optional: bool = False
+    when: dict[str, object] = Field(default_factory=dict)
+
+
 class ServiceEntry(Strict):
     repo: str | None = None
     paths: list[str] = Field(default_factory=list)
@@ -174,6 +232,10 @@ class ServiceEntry(Strict):
     consumes: list[str] = Field(default_factory=list)
     cache: list[str] = Field(default_factory=list)
     secrets: dict[str, str] = Field(default_factory=dict)
+    # Phase 9 (schema_version 2): "POST /orders" -> what the route writes and publishes.
+    routes: dict[str, RouteSpec] = Field(default_factory=dict)
+    # Phase 9: topic -> what this service does when it consumes it.
+    on_consume: dict[str, ConsumeSpec] = Field(default_factory=dict)
 
 
 class RepoRef(Strict):

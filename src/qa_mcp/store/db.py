@@ -57,6 +57,7 @@ class StepResultRow(Base):
     request: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     response_excerpt: Mapped[str | None]
     effects: Mapped[list[Any] | None] = mapped_column(JSON)
+    journey: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class ArtifactRow(Base):
@@ -118,6 +119,12 @@ class Store:
                 columns = {str(tuple(row)[1]) for row in rows}
                 if "effects" not in columns:
                     await conn.exec_driver_sql("ALTER TABLE step_results ADD COLUMN effects JSON")
+                if "journey" not in columns:
+                    await conn.exec_driver_sql("ALTER TABLE step_results ADD COLUMN journey JSON")
+            else:
+                await conn.exec_driver_sql(
+                    "ALTER TABLE step_results ADD COLUMN IF NOT EXISTS journey JSON"
+                )
 
     async def create_run(
         self,
@@ -208,6 +215,7 @@ class Store:
                         request=step.get("request") or {},
                         response_excerpt=step.get("response_excerpt"),
                         effects=step.get("effects") or [],
+                        journey=step.get("journey") or [],
                     )
                 )
             run = await session.get(RunRow, run_id)
@@ -377,6 +385,7 @@ def _step_dict(row: StepResultRow) -> dict[str, Any]:
         "trace_id": row.trace_id,
         "failures": row.failures or [],
         "effects": row.effects or [],
+        "journey": row.journey or [],
         "request": row.request or {},
         "response_excerpt": row.response_excerpt or "",
     }

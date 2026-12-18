@@ -1,5 +1,7 @@
 # Prompt: build Phase 9 — dynamic journey testing
 
+> **Status (2026-12-17 end-to-end fix):** implemented in the working tree (see `docs/AUDIT.md`, last section). Remaining: run the integration tests on the test bed, then the human tasks.
+>
 > Paste everything below the line into your coding agent at the repo root, or tell it:
 > "Read and follow `docs/prompts/phase-9-journey-testing.md`."
 > **Precondition:** the audit blockers in `docs/prompts/fix-code-audit-blockers.md` are done (at least B2, B3, B4).
@@ -56,7 +58,7 @@ Read first, in this order:
    from when its parent passed. db/publish/consume semantics. `check` with column-level mismatch messages.
    `ambiguous` on more than one match. Statuses: passed/failed/timeout/skipped/not_applicable. Latencies recorded.
    Expression scopes: `$.request`, `$.response`, `$.event`, `$.row`, `{{var}}`.
-5. **Test bed (9.8):** `notification-svc` with 4 bug switches (`BUG_NOTIF_NO_CONSUME`, `BUG_NOTIF_WRONG_USER`,
+5. **Test bed (9.8):** `notification-svc` with 4 bug switches (`BUG_NOTIF_NO_CONSUME`, `BUG_NOTIF_WRONG_DATA`,
    `BUG_NOTIF_NO_PUBLISH`, `BUG_NOTIF_SLOW_MS`). Its own table with a `trace_id` column. Added to compose,
    `seed.sh` and the watcher config. Service map v2 for order-svc / payment-svc / notification-svc.
    `examples/scenarios/order_journey.yaml`.
@@ -101,7 +103,7 @@ uv run pytest -m integration -q
 
 ## Human tasks (don't attempt; list them in the final summary)
 
-1. In Claude: "run order_journey with BUG_NOTIF_WRONG_USER on and analyze it". Check the answer names
+1. In Claude: "run order_journey with BUG_NOTIF_WRONG_DATA on and analyze it". Check the answer names
    notification-svc, the `notifications` insert and the `user_id` mismatch. Record it in `docs/evals/phase-9.md`
 2. Write `routes` / `on_consume` for one **real** flow (e.g. the e-commerce order → in_app notification) and run it on staging
 

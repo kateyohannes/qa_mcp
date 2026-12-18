@@ -190,3 +190,44 @@ Clean `git archive HEAD` checkout.
 - **Ready** as v0.2.0 for use on the **test bed and non-production environments**, operated by a person: all safety blockers (B1–B5, B7) are fixed and unit-verified.
 - **Not yet v1.0 / production-grade:** B6 CDC isn't proven end to end, the integration suite hasn't been re-run in an audit, and the human tasks are open (deny rules, real-flow eval, 24h soak, 3 Jenkins nights, tags).
 - **Phase 9 (journeys) can start.**
+
+---
+
+## 2026-12-17: end-to-end gap analysis and fixes (on top of `5cc909b`, uncommitted)
+
+The journey traced: API call → orders table → Kafka event → consumed → consumer's DB write → next hop.
+
+### Bugs found and fixed
+| # | Gap | Fix | Test |
+|---|---|---|---|
+| E1 | `collect_side_effects`: the nats/rabbit windows were nested under `if step.expect.kafka`, so NATS-only steps always got 2s. DB-only (CDC) steps got 2s | `collect_window()`: max of every `within`. `DbExpect.within`. cdc defaults to 10s | `test_e2e_gaps.py` |
+| E2 | NATS expectations ignored `match` and trace (any message passed) | `_nats` narrows by trace and `match`. JSON payloads become fields | `test_e2e_gaps.py` |
+| E3 | DLQ check hard-coded `order.dlq` and `context["order_id"]` (in the watcher too) | `KafkaExpect.dlq` (default `<topic>.dlq`). A DLQ hit = same trace or the same payload as our message | `test_e2e_gaps.py`, `test_phase3_match.py` (config now names `dlq: [order.dlq]`) |
+| E4 | CDC entities `public.orders` never matched `table: orders` | `entity_is()`: qualified or case-insensitive match | `test_e2e_gaps.py` |
+| E5 | CDC watcher: subscribed only the first arm's topics, raced partition assignment, shared a group id across instances, and missed lazily created Debezium topics | manual assignment, per-arm topics, end-offset floors, metadata refresh for new topics | `test_cdc_nats.py`, `tests/integration/test_cdc.py` |
+| E6 | `apply_map_patch("unknown")` created an approval. Patch ids weren't validated | fail fast, plus a hex id check | `test_e2e_gaps.py` |
+| E7 | Untraced fallback could give false passes | journeys: strict. Plain `expect`: `Environment.strict_correlation` | `test_e2e_gaps.py`, `test_journey.py` |
+
+### Missing pieces added
+- **B6 end to end:** Debezium Postgres connector registration (`testbed/debezium/`, `seed.sh`), CDC integration tests, Oracle LogMiner setup + `oracle-cdc` profile + opt-in test
+- **Phase 9 journeys:** see `docs/phases/phase-9-journeys.md` (status block)
+
+### Verification
+| Check | Result |
+|---|---|
+| Unit tests | **214 passed, 11 skipped** (no Redis, no k6) |
+| ruff check / format | clean |
+| mypy strict | clean (85 files) |
+| Integration | 10 new tests **collect**. Compose YAML, connector JSON and shell scripts parse. **Not executed** (no Docker in the audit environment) |
+
+### To confirm on the test bed
+```bash
+docker compose -f testbed/docker-compose.yml --profile cdc up -d --build && ./testbed/seed.sh
+uv run pytest -m integration          # includes test_journey.py and test_cdc.py
+# optional Oracle:
+docker compose -f testbed/docker-compose.yml --profile oracle-cdc up -d --build
+docker compose -f testbed/docker-compose.yml exec -T oracle bash < testbed/oracle/setup-logminer.sh
+./testbed/seed.sh && QA_MCP_ORACLE=1 uv run pytest -m oracle
+```
+Unverified assumptions to watch: whether the Debezium 3.0 image already ships ojdbc (the `connect-oracle` Dockerfile adds
+ojdbc11 21.9.0.0 from Maven Central), and that `setup-logminer.sh` can restart the gvenzl container's database in place.

@@ -3,6 +3,7 @@
 import difflib
 import json
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -68,6 +69,10 @@ def apply_map_patch(patch_id: str, approval_id: str | None = None) -> dict[str, 
     from qa_mcp.approvals import _for_tool, consume_sync, request_sync
 
     try:
+        _load_pending(patch_id)
+    except (KeyError, ValueError) as exc:
+        return {"ok": False, "error": f"patch {patch_id!r} not found: {exc}"}
+    try:
         granted = consume_sync("apply_map_patch", patch_id, approval_id)
     except PermissionError as exc:
         return {"ok": False, "error": str(exc)}
@@ -109,6 +114,9 @@ def _map_path(map_path: str) -> Path:
     return resolve_allowed(map_path, "examples")
 
 
+_PATCH_ID = re.compile(r"^[0-9a-f]{8,64}$")
+
+
 def _pending_dir() -> Path:
     directory = reports_root() / "map-patches"
     directory.mkdir(parents=True, exist_ok=True)
@@ -116,6 +124,8 @@ def _pending_dir() -> Path:
 
 
 def _load_pending(patch_id: str) -> Pending:
+    if not _PATCH_ID.fullmatch(patch_id):
+        raise ValueError("invalid patch_id")
     path = _pending_dir() / f"{patch_id}.json"
     if not path.is_file():
         raise KeyError(f"unknown patch {patch_id}")

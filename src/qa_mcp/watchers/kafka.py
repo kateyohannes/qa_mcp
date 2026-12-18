@@ -36,8 +36,7 @@ class KafkaWatcher:
 
     async def arm(self, entities: list[str]) -> Cursor:
         topics = set(entities)
-        topics.update(f"{topic}.dlq" for topic in entities)
-        topics.add("order.dlq")
+        topics.update(f"{topic}.dlq" for topic in entities if not topic.endswith(".dlq"))
         await self._ensure(topics)
         assert self._consumer is not None
         assignment = await self._wait_assignment()
@@ -50,8 +49,7 @@ class KafkaWatcher:
 
     async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
         entities = set(_strings(cursor.position.get("entities")))
-        entities.update(f"{entity}.dlq" for entity in list(entities))
-        entities.add("order.dlq")
+        entities.update(f"{entity}.dlq" for entity in list(entities) if not entity.endswith(".dlq"))
         seq = position_int(cursor.position, "seq")
         floors = _offsets(cursor.position.get("offsets"))
         found: list[ChangeEvent] = []

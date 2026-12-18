@@ -28,7 +28,10 @@ async def execute_step(
     client: httpx.AsyncClient,
     spec: LoadedSpec | None,
     secret: Callable[[str], str],
+    capture: dict[str, object] | None = None,
 ) -> StepResult:
+    """`capture`, when given, receives the rendered request body and the parsed response
+    (journeys resolve `$.request.*` / `$.response.*` from it). Not persisted."""
     trace_id = uuid.uuid4().hex
     span_id = uuid.uuid4().hex[:16]
     traceparent = f"00-{trace_id}-{span_id}-01"
@@ -60,6 +63,9 @@ async def execute_step(
             payload = response.json()
         except ValueError:
             payload = None
+        if capture is not None:
+            capture["request"] = body
+            capture["response"] = payload
         _assert_response(step, method, path, status, payload, spec, failures, started)
         if payload is not None:
             _extract(step, payload, context, failures)

@@ -14,8 +14,21 @@ Background and gap analysis: [10-journey-testing.md](../10-journey-testing.md).
 
 ## Implementation status (revalidated at `070185d`, 2026-12-17)
 
-**Status: ⬜ not started.** Today, multi-hop checks must be written by hand in `expect`. `service-map.flows`
-are free-text strings used only in analysis.
+**Status: ✅ implemented (2026-12-17 end-to-end fix). Unit-verified; integration tests written, not yet run on the test bed.**
+Code: `journey/` (`expr.py`, `planner.py`, `evaluate.py`, `run.py`), `config/models.py` (`WriteSpec`, `PublishSpec`,
+`RouteSpec`, `ConsumeSpec`, `Step.journey*`, `Environment.service_map`), `config/validate.py` (`_journey_errors`),
+`runner/scenario.py` + `runner/step.py` (`capture`), `reports/render.py` (timeline + JUnit per hop), `store/db.py`
+(`journey` column), tools `plan_journey` and `get_journey`, `testbed/demo-services/notification-svc`.
+Tests: `tests/unit/test_journey.py` (20), `tests/integration/test_journey.py` (6).
+
+Where the code differs from this guide:
+- the bug switch is **`BUG_NOTIF_WRONG_DATA`** (writes `event_id + 1`), because the demo event has no user id. The check is `event_id: "$.event.event_id"`
+- `on_consume` (not `on_consume` + `consumes`) drives journeys. A service listing a topic under `consumes` without an `on_consume` entry gets a validator warning
+- `$.row.*` is reserved but not populated (db hops have no children in this model)
+- the example map dropped `order-svc consumes payment.completed` (the demo service doesn't consume it)
+- added tool `plan_journey(service, call)`, which shows the hops without running anything
+- 9.6: k6 ignores `journey`. The post-load journey sample is **not** implemented yet
+- 9.7: `propose_map_patch` validates `routes`/`on_consume` through the validator. Discovery doesn't yet *propose* them
 
 ---
 
@@ -167,7 +180,7 @@ Add `testbed/demo-services/notification-svc` (FastAPI + kafka-python-ng + Postgr
 | Switch | Effect | Must fail hop |
 |---|---|---|
 | `BUG_NOTIF_NO_CONSUME=1` | doesn't consume | `notification-svc consume order.created` (then its children are skipped) |
-| `BUG_NOTIF_WRONG_USER=1` | writes `user_id + 1` | `notifications INSERT` **check** `user_id` |
+| `BUG_NOTIF_WRONG_DATA=1` | writes `event_id + 1` | `notifications INSERT` **check** `user_id` |
 | `BUG_NOTIF_NO_PUBLISH=1` | writes but doesn't publish | `publish notification.sent` |
 | `BUG_NOTIF_SLOW_MS=20000` | delays consumption | `consume` **timeout** (within 15s) |
 
@@ -199,7 +212,7 @@ Add `examples/scenarios/order_journey.yaml` using `journey: auto`.
 - [ ] All 4 notification bug switches fail the right hop, with a clear mismatch message
 - [ ] No false passes under 50× concurrency
 - [ ] JUnit shows one testcase per hop. HTML shows the timeline
-- [ ] In Claude: "run order_journey with BUG_NOTIF_WRONG_USER and analyze" → names notification-svc,
+- [ ] In Claude: "run order_journey with BUG_NOTIF_WRONG_DATA and analyze" → names notification-svc,
       the `notifications` insert and the `user_id` mismatch, with evidence
 - [ ] Leak test and policy registry test extended to the new tool(s)
 - [ ] Docs updated (`10-journey-testing.md` status, this file's status block, `05-ai-role.md` service map example)

@@ -11,23 +11,24 @@ in an e-commerce API:
 4. the consumer writes to its DB → check the row exists **and its data is correct**
 5. continue with any further hops (other events or services the flow triggers)
 
-## What the code does today (code check at `17a2600`)
+## Status (end-to-end fix, 2026-12-17, on top of `5cc909b`)
 
-| Need | Status | How / gap |
+| Need | Status | How |
 |---|---|---|
-| Table mutation after the API call | ✅ | `expect.db` with `match`, correlated by `trace_id` or extracted vars (`{{order_id}}`) |
-| Event published | ✅ | `expect.kafka` (+ optional AsyncAPI `schema: true`) |
-| Event consumed by a service | ✅ | `consumed_by: <group>`: the committed offset is past the message offset |
-| Consumer's DB write exists | ✅ *(if written by hand)* | another `expect.db` row, e.g. `payments INSERT` |
-| Consumer's row matches the **event payload** | ❌ | `match` only compares with literals/vars. You can't say "`notifications.user_id` == the event's `user_id`" |
-| Causal order (published → consumed → written) | ❌ | all expectations are checked as a flat set in one window, with no order |
-| Per-hop timing ("where it broke / was slow") | ❌ | one window per step (max `within`, default 2s). DB-only downstream hops get 2s |
-| **Dynamic journeys from config** | ❌ | expectations are written by hand in each scenario. `service-map.flows` are free-text strings used only in analysis evidence. Nothing expands them into checks |
-| Follow further hops automatically | ❌ | same reason: no flow graph |
-| Correlation safety under concurrency | ⚠️ | `_narrow()` falls back to events **without** a trace_id, so an untraced row from another scenario can match → a possible false pass |
+| Table mutation after the API call | ✅ | route `writes` with `key` + `check` (`$.request.*`, `$.response.*`) |
+| Event published | ✅ | route `publishes` with `key` + `check` |
+| Event consumed by a service | ✅ | `on_consume.<topic>.group`: the committed offset is past **that** message |
+| Consumer's DB write exists | ✅ | `on_consume` `writes`, followed automatically |
+| Consumer's row matches the **event payload** | ✅ | `check: { event_id: "$.event.event_id" }`, mismatch reported per column |
+| Causal order (published → consumed → written) | ✅ | hops are evaluated in plan order, each starting when its parent passed |
+| Per-hop timing ("where it broke / was slow") | ✅ | per-hop `within`, `latency_ms`, `hop_latency_ms`, timeline in HTML/JUnit |
+| **Dynamic journeys from config** | ✅ | `journey: auto` on a step plans hops from the service map (`plan_journey` tool shows them) |
+| Follow further hops automatically | ✅ | recursive, with fan-out, `journey_depth`, cycle stop, `optional`, `when` |
+| Correlation safety under concurrency | ✅ in journeys · ⚙️ opt-in elsewhere | journeys: strict (trace or key fields, never "any untraced row"). Plain `expect`: `strict_correlation: true` on the environment |
 
-**Verdict:** the code can test this journey **if every hop is written out by hand** in the scenario YAML.
-It doesn't yet do it **dynamically** from config, check consumed data against the event, or report hop by hop.
+Verified by unit tests (planner golden test, evaluator bug cases, runner glue, validator). The test-bed
+integration tests (`tests/integration/test_journey.py`) were written but **not yet run**, because the audit
+environment has no Docker. Run them on the test bed.
 
 ## Proposed design
 
@@ -99,6 +100,6 @@ Full guide: [phases/phase-9-journeys.md](phases/phase-9-journeys.md) · Agent pr
 3. Hop evaluator: sequential arm/collect per hop, payload-to-row `check`, strict correlation, per-hop timing
 4. Report: journey timeline in JSON/HTML/JUnit (one testcase per hop) + evidence
 5. Test bed: add `notification-svc` (consumes `order.created` → writes `notifications` → publishes `notification.sent`)
-   with bug switches `BUG_NOTIF_NO_CONSUME`, `BUG_NOTIF_WRONG_USER`, `BUG_NOTIF_NO_PUBLISH`
+   with bug switches `BUG_NOTIF_NO_CONSUME`, `BUG_NOTIF_WRONG_DATA`, `BUG_NOTIF_NO_PUBLISH`
 6. Bug matrix: each switch fails exactly the right hop. Other hops are reported as passed or skipped
 7. Migrate the free-text `flows` to structured ones (keep `flows` readable as generated text)

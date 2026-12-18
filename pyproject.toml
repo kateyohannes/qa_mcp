@@ -60,7 +60,7 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = [
     "integration: needs testbed running",
-    "oracle: needs the oracle compose profile and QA_MCP_ORACLE=1",
+    "oracle: needs the oracle-cdc compose profile, setup-logminer.sh, and QA_MCP_ORACLE=1",
 ]
 
 [tool.ruff]

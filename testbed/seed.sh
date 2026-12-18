@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS payments (
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS trace_id TEXT;
 ALTER TABLE seats ADD COLUMN IF NOT EXISTS trace_id TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS trace_id TEXT;
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  event_id INT NOT NULL,
+  channel TEXT NOT NULL,
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 SQL
 
 echo "waiting for mongo replica set"
@@ -50,7 +58,7 @@ done
 compose exec -T mongo mongosh --quiet --eval 'db.getSiblingDB("audit").createCollection("logs")' || true
 
 echo "creating kafka topics"
-for topic in order.created payment.completed order.dlq; do
+for topic in order.created payment.completed order.dlq notification.sent; do
   compose exec -T redpanda rpk topic create "$topic" --partitions 1 --replicas 1 || true
 done
 
@@ -61,5 +69,14 @@ compose exec -T \
   vault vault kv put secret/shop/postgres username=qa password=qa-pg-Local-7731
 
 compose exec -T redis redis-cli SET event:42:available 100
+
+if compose ps --services --status running 2>/dev/null | grep -qx connect; then
+  echo "registering debezium postgres connector (cdc profile)"
+  ./debezium/register.sh http://localhost:8083 qa-postgres debezium/postgres-connector.json
+fi
+if compose ps --services --status running 2>/dev/null | grep -qx connect-oracle; then
+  echo "registering debezium oracle connector (oracle-cdc profile)"
+  ./debezium/register.sh http://localhost:8084 qa-oracle debezium/oracle-connector.json
+fi
 
 echo "seeded"

@@ -43,6 +43,7 @@ class StepResult(BaseModel):
     trace_id: str = ""
     failures: list[Failure] = Field(default_factory=list)
     effects: list[EffectReport] = Field(default_factory=list)
+    journey: list[dict[str, object]] = Field(default_factory=list)
     request: RedactedRequest
     response_excerpt: str = ""
 

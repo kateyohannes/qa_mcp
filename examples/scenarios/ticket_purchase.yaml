@@ -31,7 +31,7 @@ steps:
         - { source: mongo_audit, table: logs, op: INSERT }
         - { source: pg_main, table: payments, op: INSERT }
       kafka:
-        - { topic: order.created, consumed_by: payment-svc, within: 5s }
+        - { topic: order.created, consumed_by: payment-svc, within: 5s, dlq: [order.dlq] }
       redis:
         - { key: "event:{{ event_id }}:available", op: decr }
       logs:

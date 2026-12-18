@@ -53,6 +53,12 @@ The docs were checked against known library behaviour, **not by running them**. 
 - Each phase ends with a commit (`phase-N: ...`), and the MVP and v1 also get a tag.
 - Keep `docs/` updated as the build happens. The docs are the source of truth.
 
+## Journeys and CDC (Phase 9 / B6)
+
+- See every hop a call would follow: ask Claude to run `plan_journey("order-svc", "POST /orders")`.
+- Run a journey: `examples/scenarios/order_journey.yaml` (`journey: auto`).
+- CDC through Debezium: `docker compose -f testbed/docker-compose.yml --profile cdc up -d && ./testbed/seed.sh`.
+
 ## Next action
 
 Open [phases/phase-0-foundations.md](phases/phase-0-foundations.md) and start with **Step 0.1**.

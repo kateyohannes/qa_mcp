@@ -46,6 +46,13 @@ connections:
       topic_prefix: cdc
       format: debezium
       trace_column: trace_id
+  ora_cdc:
+    kind: cdc
+    url: localhost:19092
+    options:
+      topic_prefix: cdc
+      format: debezium
+      trace_column: TRACE_ID
 allow_chaos: true
 security:
   users:
