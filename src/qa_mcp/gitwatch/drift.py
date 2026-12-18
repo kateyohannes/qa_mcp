@@ -14,6 +14,9 @@ from qa_mcp.paths import resolve_allowed
 
 async def check_drift(env: str, map_path: str | None = None) -> dict[str, Any]:
     environment = load_environment(env)
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.INTROSPECT)
     path = resolve_allowed(map_path or "examples/service-map.yaml", "examples")
     service_map = ServiceMap.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     mismatches: list[dict[str, str]] = []

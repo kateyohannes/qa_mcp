@@ -15,6 +15,9 @@ async def run_security_checks(service: str, env: str, event_id: int = 42) -> dic
     """Probe the demo order API with two users. Findings use kind `security`."""
     validate_service(service)
     environment = load_environment(env)
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.SECURITY)
     base = environment.base_urls[service].rstrip("/")
     findings: list[dict[str, str]] = []
     async with httpx.AsyncClient(base_url=base, timeout=10) as http:

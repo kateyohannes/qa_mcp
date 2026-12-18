@@ -17,6 +17,7 @@ _CAP = 100
 
 async def list_containers(env: str) -> dict[str, Any]:
     environment = load_environment(env)
+    _allow(environment)
     del environment
     docker = aiodocker.Docker()
     rows: list[dict[str, str]] = []
@@ -47,6 +48,7 @@ async def list_containers(env: str) -> dict[str, Any]:
 
 async def list_topics(env: str, prefix: str | None = None) -> dict[str, Any]:
     environment = load_environment(env)
+    _allow(environment)
     brokers = _kafka(environment)
     consumer = AIOKafkaConsumer(bootstrap_servers=brokers)
     admin = AIOKafkaAdminClient(bootstrap_servers=brokers)
@@ -75,6 +77,7 @@ async def list_topics(env: str, prefix: str | None = None) -> dict[str, Any]:
 
 async def describe_schema(env: str, source: str, table: str | None = None) -> dict[str, Any]:
     environment = load_environment(env)
+    _allow(environment)
     connection = environment.connections[source]
     if connection.kind == "postgres":
         return await asyncio.to_thread(_postgres_schema, connection.url, table)
@@ -86,7 +89,7 @@ async def describe_schema(env: str, source: str, table: str | None = None) -> di
 def list_vault_paths(env: str, prefix: str) -> dict[str, Any]:
     """Return Vault path names only. Secret values are never read."""
     environment = load_environment(env)
-    del environment
+    _allow(environment)
     mount, _, path = prefix.partition("/")
     client = build_vault_client()
     if client is None:
@@ -180,6 +183,12 @@ def _token() -> str | None:
     import os
 
     return os.environ.get("VAULT_TOKEN")
+
+
+def _allow(environment: Environment) -> None:
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.INTROSPECT)
 
 
 async def container_exists(name: str) -> bool:

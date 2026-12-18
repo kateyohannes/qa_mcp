@@ -46,7 +46,7 @@ class Engine:
         spec, suite_path = load_suite(suite_name)
         paths = expand_suite(spec, suite_path)
         environment = load_environment(env_name)
-        self._refuse_production(spec, environment)
+        self._require_suite(paths, environment)
         limit = int(os.environ.get("QA_MCP_MAX_SCENARIOS", "5000"))
         if len(paths) > limit:
             raise ValueError(f"suite has {len(paths)} scenarios; the limit is {limit}")
@@ -76,10 +76,12 @@ class Engine:
 
     async def start_load(self, load_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
         await self._ensure()
-        from qa_mcp.perf.runner import load_load_test, refuse_load
+        from qa_mcp.perf.runner import load_load_test
 
         environment = load_environment(env_name)
-        refuse_load(environment)
+        from qa_mcp.policy import Action, require
+
+        require(environment, Action.LOAD)
         load = load_load_test(load_name)
         from qa_mcp.perf.runner import max_runtime
 
@@ -286,6 +288,11 @@ class Engine:
         spec: SuiteSpec | None = None,
     ) -> None:
         scenario = load_scenario(job.scenario_path)
+        from qa_mcp.policy import Action, require, scenario_action
+
+        require(environment, scenario_action(scenario))
+        if scenario.chaos is not None:
+            require(environment, Action.CHAOS)
         if spec is not None and spec.data_strategy == "namespaced":
             from qa_mcp.isolation import namespace
 
@@ -469,12 +476,14 @@ class Engine:
         return warnings[:20]
 
     @staticmethod
-    def _refuse_production(spec: SuiteSpec, environment: Environment) -> None:
-        if environment.is_production and not (spec.allow_production and spec.read_only):
-            raise PermissionError(
-                f"environment {environment.name!r} is production; "
-                "the suite must set allow_production and read_only"
-            )
+    def _require_suite(paths: list[Path], environment: Environment) -> None:
+        from qa_mcp.policy import Action, require, scenario_action
+
+        for path in paths:
+            scenario = load_scenario(str(path))
+            require(environment, scenario_action(scenario))
+            if scenario.chaos is not None:
+                require(environment, Action.CHAOS)
 
 
 def _first_error(steps: object) -> str | None:

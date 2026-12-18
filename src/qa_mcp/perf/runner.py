@@ -79,11 +79,9 @@ def load_load_test(name: str) -> LoadTest:
 
 
 def refuse_load(environment: Environment) -> None:
-    if environment.is_production or not environment.allow_load:
-        raise PermissionError(
-            f"environment {environment.name!r} does not allow load tests "
-            "(allow_load must be true and is_production must be false)"
-        )
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.LOAD)
 
 
 def max_runtime(load: LoadTest) -> float:

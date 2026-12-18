@@ -39,3 +39,4 @@ connections:
     kind: docker
     url: unix:///var/run/docker.sock
     read_only: false
+allow_chaos: true

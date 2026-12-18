@@ -69,6 +69,16 @@
       "title": "Allow Load",
       "type": "boolean"
     },
+    "allow_chaos": {
+      "default": false,
+      "title": "Allow Chaos",
+      "type": "boolean"
+    },
+    "allow_production_reads": {
+      "default": false,
+      "title": "Allow Production Reads",
+      "type": "boolean"
+    },
     "is_production": {
       "default": false,
       "title": "Is Production",

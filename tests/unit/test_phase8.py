@@ -222,7 +222,8 @@ async def test_inject_restores_after_cancel(
 ) -> None:
     env = tmp_path / "local.yaml"
     env.write_text(
-        "name: local\nbase_urls: {order-svc: http://order.test}\nconnections: {}\n",
+        "name: local\nallow_chaos: true\n"
+        "base_urls: {order-svc: http://order.test}\nconnections: {}\n",
         encoding="utf-8",
     )
     calls: list[list[str]] = []
@@ -247,7 +248,8 @@ async def test_network_delay_reports_missing_tc(
 ) -> None:
     env = tmp_path / "local.yaml"
     env.write_text(
-        "name: local\nbase_urls: {order-svc: http://order.test}\nconnections: {}\n",
+        "name: local\nallow_chaos: true\n"
+        "base_urls: {order-svc: http://order.test}\nconnections: {}\n",
         encoding="utf-8",
     )
 

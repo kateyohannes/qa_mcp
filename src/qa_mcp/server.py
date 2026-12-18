@@ -88,6 +88,9 @@ def validate_service_map(yaml_text: str) -> dict[str, object]:
 def check_secrets(env: str) -> dict[str, object]:
     """Resolve secret refs for an environment. Returns status per alias, never values."""
     environment = load_environment(env)
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.INTROSPECT)
     resolver = SecretResolver()
     report: dict[str, object] = {}
     for alias, ref in environment.secrets.items():
@@ -133,6 +136,9 @@ async def run_step(env: str, step_yaml: str, vars: dict[str, Any] | None = None)
     environment = load_environment(env)
     loaded = yaml.safe_load(step_yaml)
     step = Step.model_validate(loaded)
+    from qa_mcp.policy import require, scenario_action
+
+    require(environment, scenario_action(load_scenario_from_step(step, vars or {})))
     if step.expect.schema_ and step.service and step.service not in SPECS:
         base = environment.base_urls[step.service].rstrip("/")
         load_openapi_spec(step.service, f"{base}/openapi.json")
@@ -147,6 +153,9 @@ async def run_scenario(env: str, scenario_path: str) -> dict[str, Any]:
     """Run ONE scenario synchronously (for authoring/debugging). Use start_run for suites."""
     environment = load_environment(env)
     scenario = load_scenario(scenario_path)
+    from qa_mcp.policy import require, scenario_action
+
+    require(environment, scenario_action(scenario))
     for service, base in environment.base_urls.items():
         load_openapi_spec(service, f"{base.rstrip('/')}/openapi.json")
     result = await execute_scenario(scenario, environment, SecretResolver())
@@ -399,6 +408,9 @@ def triage_failure_group(group_id: str) -> str:
 async def arm_watchers(env: str, spec: str) -> dict[str, Any]:
     """Arm watchers for a YAML map of connection name to entities. Returns a cursor id."""
     environment = load_environment(env)
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.INTROSPECT)
     loaded = yaml.safe_load(spec) or {}
     if not isinstance(loaded, dict):
         raise ValueError("spec must be a YAML map of connection name to entities")

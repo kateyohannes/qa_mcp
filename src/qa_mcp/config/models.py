@@ -38,6 +38,8 @@ class Environment(Strict):
     connections: dict[str, Connection]
     secrets: dict[str, str] = Field(default_factory=dict)
     allow_load: bool = False
+    allow_chaos: bool = False
+    allow_production_reads: bool = False
     is_production: bool = False
     strict_drift: bool = False
     concurrency_per_service: dict[str, int] = Field(default_factory=dict)

@@ -230,6 +230,7 @@ async def test_production_is_refused_unless_read_only(tmp_path: Path) -> None:
         await engine.start(str(suite), str(env), "test")
     text = suite.read_text(encoding="utf-8") + "allow_production: true\nread_only: true\n"
     suite.write_text(text, encoding="utf-8")
+    env.write_text(PRODUCTION + "allow_production_reads: true\n", encoding="utf-8")
 
     async def runner(
         scenario: object, environment: Environment, resolver: SecretResolver

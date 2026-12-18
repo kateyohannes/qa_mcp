@@ -58,10 +58,11 @@ def _require_tc(container: str) -> None:
 
 
 def _guard(environment: Environment, approved_by: str) -> None:
+    from qa_mcp.policy import Action, require
+
     if not approved_by:
         raise PermissionError("inject_failure needs approved_by")
-    if environment.is_production:
-        raise PermissionError("inject_failure refused on production")
+    require(environment, Action.CHAOS)
 
 
 async def begin_outage(

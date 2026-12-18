@@ -97,6 +97,9 @@ async def run_schemathesis(
     if checks != "all":
         raise ValueError("checks must be 'all'")
     environment = load_environment(env)
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.FUZZ)
     base = environment.base_urls[service].rstrip("/")
     failures = await asyncio.to_thread(_execute, base, max_examples, path)
     evidence = fuzz_file(service)
