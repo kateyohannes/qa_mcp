@@ -18,6 +18,7 @@ services:
       QA_MCP_DB: postgresql+asyncpg://qa:qa@postgres:5432/qa
       QA_MCP_REDIS: redis://redis:6379/0
       QA_MCP_QUEUE: redis
+      QA_MCP_EXECUTION: external
       QA_MCP_METRICS_PORT: "9000"
     depends_on: [redis, postgres]
     ports: ["9000:9000"]
@@ -29,6 +30,8 @@ services:
     environment:
       QA_MCP_DB: postgresql+asyncpg://qa:qa@postgres:5432/qa
       QA_MCP_REDIS: redis://redis:6379/0
+      QA_MCP_QUEUE: redis
+      QA_MCP_EXECUTION: external
       QA_MCP_METRICS_PORT: "9001"
     depends_on: [redis, postgres]
     deploy:

@@ -146,6 +146,17 @@ class Store:
             )
             await session.commit()
 
+    async def claim_finish(self, run_id: str, status: str) -> bool:
+        """Set the final status once. A second caller leaves the row alone."""
+        async with self._write, self.sessions() as session:
+            run = await session.get(RunRow, run_id)
+            if run is None or run.finished_at is not None:
+                return False
+            run.status = status
+            run.finished_at = datetime.now(UTC)
+            await session.commit()
+            return True
+
     async def set_status(self, run_id: str, status: str, *, finished: bool = False) -> None:
         async with self._write, self.sessions() as session:
             run = await session.get(RunRow, run_id)

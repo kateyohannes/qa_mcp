@@ -1,7 +1,7 @@
 """Run scenario steps in order, then always run teardown."""
 
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -18,6 +18,7 @@ async def execute_scenario(
     scenario: Scenario,
     environment: Environment,
     resolver: SecretResolver,
+    stop: Callable[[], Awaitable[bool]] | None = None,
 ) -> ScenarioResult:
     started = time.perf_counter()
     context: dict[str, Any] = dict(scenario.vars)
@@ -34,6 +35,9 @@ async def execute_scenario(
     async with client() as http:
         try:
             for step in scenario.steps:
+                if stop is not None and await stop():
+                    ok = False
+                    break
                 restore = None
                 if scenario.chaos is not None and step.name == scenario.chaos.at_step:
                     from qa_mcp.ext.inject import begin_outage

@@ -15,7 +15,7 @@ from typing import Any
 from qa_mcp.analysis.evidence import publish_run
 from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Environment, Scenario
-from qa_mcp.engine.queue import Job, JobQueue, queue_for
+from qa_mcp.engine.queue import InProcessQueue, Job, JobQueue, queue_for
 from qa_mcp.engine.suite import SuiteSpec, expand_suite, load_suite, parse_duration
 from qa_mcp.ids import validate_run_id
 from qa_mcp.paths import project_root, run_dir
@@ -57,7 +57,7 @@ class Engine:
         run_id = uuid.uuid4().hex
         await self.store.create_run(
             run_id,
-            suite=spec.suite,
+            suite=str(suite_path),
             env=environment.name,
             total=len(paths),
             triggered_by=triggered_by,
@@ -188,6 +188,9 @@ class Engine:
         validate_run_id(run_id)
         await self._ensure()
         self._cancel.add(run_id)
+        queue = self._queues.get(run_id)
+        if queue is not None and hasattr(queue, "cancel"):
+            await queue.cancel(run_id)
         for task in list(self._tasks.get(run_id, ())):
             task.cancel()
         await self.store.set_status(run_id, "cancelled")
@@ -214,12 +217,18 @@ class Engine:
         queue: JobQueue,
     ) -> None:
         await self.store.set_status(run_id, "running")
-        workers = [
-            asyncio.create_task(self._worker(run_id, environment, spec, queue, index))
-            for index in range(max(1, spec.concurrency))
-        ]
+        external = _external_workers()
+        workers = []
+        if not external:
+            workers = [
+                asyncio.create_task(self._worker(run_id, environment, spec, queue, index))
+                for index in range(max(1, spec.concurrency))
+            ]
         try:
-            await queue.join()
+            if external or not isinstance(queue, InProcessQueue):
+                await self._wait_done(run_id)
+            else:
+                await queue.join()
         except Exception:
             await self.store.set_status(run_id, "error", finished=True)
             await self._notify(run_id, "error")
@@ -229,6 +238,18 @@ class Engine:
                 worker.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
             await queue.close()
+        await self._finalize(run_id)
+
+    async def _wait_done(self, run_id: str) -> None:
+        while True:
+            run = await self.store.get_run(run_id)
+            total = int((run.get("totals") or {}).get("total") or 0)
+            done = len(await self.store.scenarios(run_id))
+            if total and done >= total:
+                return
+            await asyncio.sleep(0.05)
+
+    async def _finalize(self, run_id: str) -> None:
         run = await self.store.get_run(run_id)
         rows = await self.store.scenarios(run_id)
         failed = sum(1 for row in rows if not row["ok"])
@@ -238,9 +259,23 @@ class Engine:
             final = "failed"
         else:
             final = "passed"
-        await self.store.set_status(run_id, final, finished=True)
+        if not await self.store.claim_finish(run_id, final):
+            return
         await self._write_reports(run_id)
         await self._notify(run_id, final)
+
+    async def _stopped(self, run_id: str) -> bool:
+        if run_id in self._cancel:
+            return True
+        if os.environ.get("QA_MCP_QUEUE", "redis") == "memory":
+            return False
+        from qa_mcp.engine.redis_queue import RedisQueue
+
+        queue = RedisQueue(block_ms=200)
+        try:
+            return await queue.cancelled(run_id)
+        finally:
+            await queue.close()
 
     async def _worker(
         self,
@@ -257,7 +292,10 @@ class Engine:
             except TimeoutError:
                 continue
             try:
-                if job.run_id in self._cancel:
+                if job.run_id != run_id:
+                    await self.run_queued(job)
+                    continue
+                if await self._stopped(job.run_id):
                     await self._store_outcome(
                         job, worker=f"worker-{index}", ok=False, error="cancelled", steps=[]
                     )
@@ -278,6 +316,11 @@ class Engine:
         run = await self.store.get_run(job.run_id)
         environment = load_environment(str(run["env"]))
         spec, _path = load_suite(str(run["suite"]))
+        if await self._stopped(job.run_id):
+            await self._store_outcome(
+                job, worker="redis-worker", ok=False, error="cancelled", steps=[]
+            )
+            return
         await self._run_job(
             job, environment, parse_duration(spec.timeout_per_scenario), "redis-worker", spec
         )
@@ -302,7 +345,7 @@ class Engine:
             scenario = scenario.model_copy(deep=True)
             scenario.vars = {**scenario.vars, "ns": namespace(job.run_id, worker)}
         task: asyncio.Task[Any] = asyncio.create_task(
-            self._limited(scenario, environment), name=f"scenario-{job.index}"
+            self._limited(scenario, environment, job.run_id), name=f"scenario-{job.index}"
         )
         self._tasks[job.run_id].add(task)
         try:
@@ -345,7 +388,9 @@ class Engine:
             duration_ms=result.duration_ms,
         )
 
-    async def _limited(self, scenario: Scenario, environment: Environment) -> ScenarioResult:
+    async def _limited(
+        self, scenario: Scenario, environment: Environment, run_id: str
+    ) -> ScenarioResult:
         names = sorted(
             {
                 step.service
@@ -359,6 +404,13 @@ class Engine:
         for semaphore in semaphores:
             await semaphore.acquire()
         try:
+            if self.runner is execute_scenario:
+                return await execute_scenario(
+                    scenario,
+                    environment,
+                    SecretResolver(),
+                    stop=lambda: self._stopped(run_id),
+                )
             return await self.runner(scenario, environment, SecretResolver())
         finally:
             for semaphore in reversed(semaphores):
@@ -381,13 +433,16 @@ class Engine:
         steps: list[Any],
         duration_ms: float = 0,
     ) -> None:
+        scenario_id = f"{job.run_id}:{job.index}"
+        if await self.store.has_scenario(scenario_id):
+            return
         scenario_name = Path(job.scenario_path).stem
         try:
             scenario_name = load_scenario(job.scenario_path).scenario
         except Exception:
             pass
         await self.store.add_scenario(
-            scenario_id=f"{job.run_id}:{job.index}",
+            scenario_id=scenario_id,
             run_id=job.run_id,
             scenario=scenario_name,
             ok=ok,
@@ -487,6 +542,13 @@ class Engine:
             require(environment, scenario_action(scenario))
             if scenario.chaos is not None:
                 require(environment, Action.CHAOS)
+
+
+def _external_workers() -> bool:
+    return (
+        os.environ.get("QA_MCP_EXECUTION", "embedded") == "external"
+        and os.environ.get("QA_MCP_QUEUE", "redis") != "memory"
+    )
 
 
 def _first_error(steps: object) -> str | None:
