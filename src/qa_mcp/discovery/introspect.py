@@ -10,7 +10,9 @@ from aiokafka.admin import AIOKafkaAdminClient
 from qa_mcp.config.load import load_environment
 from qa_mcp.config.models import Environment
 from qa_mcp.infra.docker import _find
+from qa_mcp.optional import need
 from qa_mcp.secrets.resolver import build_vault_client
+from qa_mcp.watchers.kafka_meta import topic_partitions
 
 _CAP = 100
 
@@ -57,14 +59,15 @@ async def list_topics(env: str, prefix: str | None = None) -> dict[str, Any]:
     names: list[str] = []
     rows: list[dict[str, Any]] = []
     try:
-        names = sorted(await consumer.topics())
+        known = await topic_partitions(consumer)
+        names = sorted(known)
         if prefix:
             names = [name for name in names if name.startswith(prefix)]
         groups = await _groups(admin)
         rows = [
             {
                 "topic": name,
-                "partitions": len(consumer.partitions_for_topic(name) or []),
+                "partitions": len(known[name]),
                 "consumer_groups": groups.get(name, [])[:20],
             }
             for name in names[:_CAP]
@@ -96,6 +99,7 @@ def list_vault_paths(env: str, prefix: str) -> dict[str, Any]:
         vault = _vault_url()
         if vault is None:
             return {"paths": [], "note": "vault is not configured"}
+        need("hvac")
         import hvac
 
         client = hvac.Client(url=vault, token=_token())

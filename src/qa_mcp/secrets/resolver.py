@@ -6,6 +6,7 @@ from typing import Any
 
 from dotenv import dotenv_values
 
+from qa_mcp.optional import need
 from qa_mcp.secrets.redact import REDACTOR, Redactor
 
 
@@ -75,6 +76,7 @@ def build_vault_client() -> Any | None:
     secret_id = os.environ.get("VAULT_SECRET_ID")
     if not addr and not token and not role_id:
         return None
+    need("hvac")
     import hvac
 
     client = hvac.Client(url=addr, token=token)

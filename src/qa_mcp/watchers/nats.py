@@ -3,8 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-import nats
-
+from qa_mcp.optional import need
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.health import Health
 from qa_mcp.watchers.ring import Ring
@@ -72,6 +71,9 @@ class NatsWatcher:
     async def start(self) -> None:
         if self._client is not None or not self.url:
             return
+        need("nats")
+        import nats
+
         self._client = await nats.connect(
             self.url,
             connect_timeout=2,

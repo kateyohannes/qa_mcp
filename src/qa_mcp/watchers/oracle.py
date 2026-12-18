@@ -5,8 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-import oracledb
-
+from qa_mcp.optional import need
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.health import Health, supervise
 from qa_mcp.watchers.ring import Ring
@@ -95,6 +94,9 @@ class OracleWatcher:
 
     def _connect(self) -> Any:
         user, password, dsn = parse_oracle_url(self.url)
+        need("oracledb")
+        import oracledb
+
         return oracledb.connect(user=user, password=password, dsn=dsn)
 
     def _max_id(self) -> int:

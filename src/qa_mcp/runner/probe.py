@@ -12,6 +12,7 @@ from jsonpath_ng.parser import parse as parse_jsonpath
 from qa_mcp.config.models import Environment, ProbeExpect
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.journey.expr import same
+from qa_mcp.optional import need
 from qa_mcp.runner.models import EffectReport, Failure, StepResult
 from qa_mcp.runner.step import _render_value
 from qa_mcp.secrets.redact import REDACTOR
@@ -188,6 +189,7 @@ async def _sql(kind: str, url: str, sql: str, params: dict[str, object]) -> list
 def _mysql(url: str, sql: str, params: dict[str, object]) -> list[dict[str, object]]:
     from urllib.parse import unquote, urlsplit
 
+    need("pymysql")
     import pymysql
     import pymysql.cursors
 
@@ -210,6 +212,7 @@ def _mysql(url: str, sql: str, params: dict[str, object]) -> list[dict[str, obje
 
 
 def _oracle(url: str, sql: str, params: dict[str, object]) -> list[dict[str, object]]:
+    need("oracledb")
     import oracledb
 
     from qa_mcp.watchers.oracle import parse_oracle_url

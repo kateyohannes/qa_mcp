@@ -1,11 +1,12 @@
 """Delete old run directories and rotate the audit log."""
 
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from qa_mcp.ids import RUN_ID
 from qa_mcp.paths import reports_root
-from qa_mcp.store.db import Store, default_db_url
+from qa_mcp.store.db import default_db_url
 
 
 def prune_reports(
@@ -15,7 +16,11 @@ def prune_reports(
     dry_run: bool = False,
     root: Path | None = None,
 ) -> dict[str, object]:
-    """Keep recent runs. Never delete a protected run. Rotate audit.jsonl."""
+    """Keep recent runs. Never delete a protected run. Rotate audit.jsonl.
+
+    If the run store cannot be read, protected runs are unknown, so nothing is deleted
+    (`skipped` says why) and only the audit log is rotated.
+    """
     directory = root or reports_root()
     protected = _protected(directory)
     runs = _runs(directory)
@@ -23,16 +28,35 @@ def prune_reports(
     cutoff = datetime.now(UTC).timestamp() - keep_days * 86400
     keep = {path.name for path in runs[:keep_last]}
     keep.update(path.name for path in runs if path.stat().st_mtime >= cutoff)
-    keep.update(protected)
     deleted: list[str] = []
-    for path in runs:
-        if path.name in keep:
-            continue
-        deleted.append(path.name)
-        if not dry_run:
-            _rmtree(path)
+    result: dict[str, object] = {"dry_run": dry_run}
+    if isinstance(protected, str):
+        keep.update(path.name for path in runs)
+        result["skipped"] = protected
+    else:
+        keep.update(protected)
+        for path in runs:
+            if path.name in keep:
+                continue
+            deleted.append(path.name)
+            if not dry_run:
+                _rmtree(path)
     rotated = _rotate_audit(directory, dry_run=dry_run)
-    return {"deleted": deleted, "kept": sorted(keep), "dry_run": dry_run, "audit": rotated}
+    result.update({"deleted": deleted, "kept": sorted(keep), "audit": rotated})
+    return result
+
+
+def auto_prune() -> dict[str, object] | None:
+    """Retention at server start. `QA_MCP_RETENTION=off` disables it.
+
+    Defaults are generous (30 days, last 200 runs) so an upgrade never surprises anyone;
+    `QA_MCP_RETENTION_DAYS` and `QA_MCP_RETENTION_KEEP_LAST` change them.
+    """
+    if os.environ.get("QA_MCP_RETENTION", "on").lower() in {"off", "0", "false", "no"}:
+        return None
+    days = int(os.environ.get("QA_MCP_RETENTION_DAYS", "30"))
+    last = int(os.environ.get("QA_MCP_RETENTION_KEEP_LAST", "200"))
+    return prune_reports(keep_days=days, keep_last=last)
 
 
 def _runs(directory: Path) -> list[Path]:
@@ -41,10 +65,18 @@ def _runs(directory: Path) -> list[Path]:
     return [path for path in directory.iterdir() if path.is_dir() and RUN_ID.fullmatch(path.name)]
 
 
-def _protected(directory: Path) -> set[str]:
+def _protected(directory: Path) -> set[str] | str:
+    """Run ids that must stay, or an error string when the store could not be read."""
     found: set[str] = set()
-    found.update(_baseline_runs())
-    found.update(_open_runs())
+    url = default_db_url()
+    for sql in (
+        "SELECT run_id FROM perf_baselines",
+        "SELECT id FROM runs WHERE status IN ('queued', 'running')",
+    ):
+        ids = _ids_from_sql(url, sql)
+        if isinstance(ids, str):
+            return ids
+        found.update(ids)
     patches = directory / "map-patches"
     if patches.is_dir():
         for path in patches.glob("*.json"):
@@ -53,29 +85,21 @@ def _protected(directory: Path) -> set[str]:
     return found
 
 
-def _baseline_runs() -> set[str]:
+def _ids_from_sql(url: str, sql: str) -> set[str] | str:
+    """Sync read of the run store (SQLite or Postgres). A missing table is an empty set."""
     try:
-        store = Store(default_db_url())
-    except Exception:
-        return set()
-    return _ids_from_sql(store, "SELECT run_id FROM perf_baselines")
+        if url.startswith("sqlite"):
+            return _sqlite_ids(url, sql)
+        if url.startswith("postgresql"):
+            return _postgres_ids(url, sql)
+    except Exception as exc:
+        return f"run store unreadable: {type(exc).__name__}"
+    return f"run store not supported for prune: {url.split(':', 1)[0]}"
 
 
-def _open_runs() -> set[str]:
-    try:
-        store = Store(default_db_url())
-    except Exception:
-        return set()
-    return _ids_from_sql(store, "SELECT id FROM runs WHERE status IN ('queued', 'running')")
-
-
-def _ids_from_sql(store: Store, sql: str) -> set[str]:
-    # The store is async. A short sync read avoids pulling a loop into the CLI.
+def _sqlite_ids(url: str, sql: str) -> set[str]:
     import sqlite3
 
-    url = store.url
-    if not url.startswith("sqlite"):
-        return set()
     path = url.split("///", 1)[-1]
     if not Path(path).is_file():
         return set()
@@ -83,6 +107,18 @@ def _ids_from_sql(store: Store, sql: str) -> set[str]:
         try:
             rows = conn.execute(sql).fetchall()
         except sqlite3.OperationalError:
+            return set()
+    return {str(row[0]) for row in rows if row and row[0]}
+
+
+def _postgres_ids(url: str, sql: str) -> set[str]:
+    import psycopg
+
+    plain = "postgresql://" + url.split("://", 1)[1]
+    with psycopg.connect(plain, connect_timeout=5) as conn:
+        try:
+            rows = conn.execute(sql).fetchall()
+        except psycopg.errors.UndefinedTable:
             return set()
     return {str(row[0]) for row in rows if row and row[0]}
 

@@ -22,7 +22,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv python install 3.12
-      - run: uv sync --frozen
+      - run: uv sync --frozen --all-extras
       - name: ruff
         run: uv run --frozen ruff check src tests && uv run --frozen ruff format --check src tests
       - name: mypy
@@ -45,7 +45,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: dependency audit (known vulnerabilities)
         run: |
-          uv export --frozen --no-hashes --no-emit-project > requirements.txt
+          uv export --frozen --all-extras --no-hashes --no-emit-project > requirements.txt
           uvx pip-audit -r requirements.txt --strict --progress-spinner off
 
   mcp-smoke:
@@ -56,6 +56,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+      # Base install only (no extras): the server must start without the optional backends.
       - run: uv sync --frozen
       - name: server starts over stdio and lists tools
         run: uv run --frozen python scripts/mcp_smoke.py
+        env:
+          QA_MCP_QUEUE: memory

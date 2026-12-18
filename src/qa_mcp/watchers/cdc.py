@@ -19,6 +19,7 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.debezium import parse_debezium
 from qa_mcp.watchers.health import PROBE_TIMEOUT_S, Health, Probe, supervise
+from qa_mcp.watchers.kafka_meta import topic_partitions
 from qa_mcp.watchers.ring import Ring
 
 _REFRESH_S = 1.0
@@ -196,13 +197,14 @@ class CdcWatcher:
         self._topics |= topics
         floors: dict[str, int] = {}
         if new:
-            known = await consumer.topics()
+            known = await topic_partitions(consumer)
             fresh: list[TopicPartition] = []
             for topic in sorted(new):
-                if topic not in known:
+                partitions = known.get(topic)
+                if not partitions:
                     self._waiting.add(topic)
                     continue
-                for partition in sorted(consumer.partitions_for_topic(topic) or set()):
+                for partition in sorted(partitions):
                     fresh.append(TopicPartition(topic, partition))
             if fresh:
                 ends = await consumer.end_offsets(fresh)
@@ -225,12 +227,12 @@ class CdcWatcher:
         consumer = self._consumer
         if consumer is None or not self._waiting:
             return
-        known = await consumer.topics()
-        appeared = {topic for topic in self._waiting if topic in known}
+        known = await topic_partitions(consumer)
+        appeared = {topic for topic in self._waiting if known.get(topic)}
         if not appeared:
             return
         for topic in appeared:
-            for partition in consumer.partitions_for_topic(topic) or set():
+            for partition in known[topic]:
                 self._next[TopicPartition(topic, partition)] = 0
         self._waiting -= appeared
         self._reassign()

@@ -67,4 +67,13 @@ async def readiness() -> dict[str, Any]:
     watchers = get_hub().health()
     down = sorted(name for name, entry in watchers.items() if entry.get("state") != "running")
     ready = all(item["ok"] for item in checks.values()) and not down
-    return {"ready": ready, "checks": checks, "watchers": watchers, "watchers_down": down}
+    # Not part of `ready`: tests can run, but approvals are only as safe as these rules.
+    from qa_mcp.approval_guard import check as approval_guard
+
+    return {
+        "ready": ready,
+        "checks": checks,
+        "watchers": watchers,
+        "watchers_down": down,
+        "approval_guard": await asyncio.to_thread(approval_guard),
+    }

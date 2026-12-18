@@ -9,8 +9,17 @@ import sys
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.types import CallToolResult, TextContent
 
 REQUIRED = {"health", "readiness", "start_run", "get_run_summary", "plan_journey"}
+
+
+def _text(result: CallToolResult) -> str:
+    """First text block of a tool result, or an empty string."""
+    for block in result.content:
+        if isinstance(block, TextContent):
+            return block.text
+    return ""
 
 
 async def main() -> int:
@@ -23,12 +32,12 @@ async def main() -> int:
             print(f"missing tools: {sorted(missing)}", file=sys.stderr)
             return 1
         health = await session.call_tool("health", {})
-        text = health.content[0].text if health.content else "{}"
+        text = _text(health) or "{}"
         if json.loads(text).get("status") != "ok":
             print(f"health not ok: {text}", file=sys.stderr)
             return 1
         ready = await session.call_tool("readiness", {})
-        print(f"{len(tools)} tools; health ok; readiness: {ready.content[0].text[:300]}")
+        print(f"{len(tools)} tools; health ok; readiness: {_text(ready)[:300]}")
     return 0
 
 

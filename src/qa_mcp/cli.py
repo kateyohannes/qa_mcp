@@ -68,6 +68,21 @@ def approve(approval_id: str) -> None:
 
 
 @app.command()
+def doctor() -> None:
+    """Check that Claude Code deny rules block `qa-mcp-cli approve` / `pending`. Exit 1 if not."""
+    from qa_mcp.approval_guard import check
+
+    result = check()
+    if result["ok"]:
+        typer.echo(f"approval guard ok ({', '.join(result['found_in'])})")
+        return
+    typer.echo("approval guard MISSING: add to permissions.deny in ~/.claude/settings.json:")
+    for rule in result["missing"]:
+        typer.echo(f"  {rule}")
+    raise typer.Exit(1)
+
+
+@app.command()
 def drift(env: str = typer.Option(..., "--env")) -> None:
     """Report service-map drift. Exit 1 when anything is missing."""
     raise typer.Exit(asyncio.run(_drift(env)))
@@ -99,6 +114,9 @@ def prune(
     deleted = result["deleted"]
     count = len(deleted) if isinstance(deleted, list) else 0
     typer.echo(f"prune deleted={count} dry_run={dry_run}")
+    if result.get("skipped"):
+        typer.echo(f"nothing deleted: {result['skipped']}", err=True)
+        raise typer.Exit(1)
 
 
 @app.command()

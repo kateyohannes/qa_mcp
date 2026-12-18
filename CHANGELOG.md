@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased — gap fixes after the first full integration run
+
+- **Fix: Debezium CDC never saw events.** aiokafka's `consumer.topics()` does not update the client's metadata
+  cache, so `partitions_for_topic()` right after it returned None for an existing `cdc.*` topic; the watcher then
+  assigned nothing and never retried. Topics and partitions now come from one metadata fetch
+  (`watchers/kafka_meta.py`), and a topic listed without partitions waits for the refresh. Same fix in
+  `list_topics`, which reported 0 partitions. `tests/integration/test_cdc.py` passes.
+- **Fix: `prune` with the Postgres run store** could delete baseline and in-progress runs, because their ids were
+  read from SQLite only. Postgres is read too, and when the store can't be read nothing is deleted (`skipped`).
+- **Report retention runs automatically** at server start (30 days beyond the newest 200 runs by default;
+  `QA_MCP_RETENTION_DAYS`, `QA_MCP_RETENTION_KEEP_LAST`, `QA_MCP_RETENTION=off`).
+- **Approval guard check:** `readiness` adds `approval_guard`, and the new `qa-mcp-cli doctor` exits 1, when no
+  Claude Code deny rule blocks `qa-mcp-cli approve` / `pending`. `ready` is unchanged by it.
+- **Optional backends:** Oracle, Mongo, MySQL, RabbitMQ, NATS, Vault and Schemathesis moved to extras
+  (`oracle`, `mongo`, `mysql`, `rabbitmq`, `nats`, `vault`, `fuzz`, `all`). A missing one fails with the install
+  command. **Install with `--all-extras` to keep the previous behaviour**; CI, the Docker image (`EXTRAS` build
+  arg) and the README do. The CI MCP smoke test now runs on the base install.
+- **HTTP transport:** `QA_MCP_TRANSPORT=http` serves MCP over streamable HTTP at `/mcp`, on 127.0.0.1:8765 by
+  default, and requires `Authorization: Bearer $QA_MCP_HTTP_TOKEN` (24+ characters; refuses to start otherwise).
+  stdio stays the default.
+- Fix: stopping a server that never ran anything logged `no such table: runs`.
+- `scripts/mcp_smoke.py` passes mypy strict.
+
 ## 0.3.0 — production readiness (2026-12-18)
 
 Nothing removed or renamed: every config, tool and output field from 0.2.0 keeps working.

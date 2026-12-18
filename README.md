@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status (2026-12-18, branch `e2e-journeys`): journeys (Kafka/NATS/RabbitMQ), Debezium CDC, HTTP/WS/SSE/TCP steps, SQL/HTTP probes, configurable correlation, spawned workers, journey discovery and default dead-letter checks are implemented. 304 unit tests pass; the integration suite has not been run on the test bed yet, so CDC and journeys are implemented, not proven live. The server speaks MCP over stdio only (run it next to the AI client). Not v1.0.** Human tasks: `pytest -m integration` with `--profile cdc`, real-flow eval, 24h soak, three Jenkins nights, tags.
+> **Status (2026-12-18, v0.3.0, branch `e2e-journeys`): journeys (Kafka/NATS/RabbitMQ), Debezium CDC, HTTP/WS/SSE/TCP steps, probes, correlation, spawned workers, and production hardening (`infra` results, self-healing watchers, readiness, logging, shutdown/recovery, CI). 351 unit tests pass and the integration suite passes on the test bed (55/56, one order-dependent flake; Oracle CDC not run). MCP over stdio, or streamable HTTP with a bearer token (`QA_MCP_TRANSPORT=http`).** New here? Start with [docs/15-getting-started-on-your-project.md](docs/15-getting-started-on-your-project.md).
 > Details: [docs/AUDIT.md](docs/AUDIT.md). Setup: [docs/START-HERE.md](docs/START-HERE.md).
 
 Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
@@ -15,9 +15,22 @@ Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli 
 ```bash
 claude mcp add qa-mcp \
   -e QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa:$HOME/Development/ticketing/qa" \
-  -- uv run --directory ~/Development/_personal_project/mcp/qa_mcp qa-mcp
+  -- uv run --all-extras --directory ~/Development/_personal_project/mcp/qa_mcp qa-mcp
 ```
 
+- **Backends are extras:** Kafka, Postgres, Redis and Docker are always installed. Oracle, Mongo, MySQL, RabbitMQ,
+  NATS, Vault and Schemathesis fuzzing are extras (`oracle`, `mongo`, `mysql`, `rabbitmq`, `nats`, `vault`, `fuzz`).
+  `--all-extras` installs them all; use `--extra mongo --extra nats` for just what you need. A missing one fails with
+  the install command.
+- **Approval guard:** `readiness` reports `approval_guard`, and `qa-mcp-cli doctor` exits 1, when no Claude Code
+  deny rule blocks `qa-mcp-cli approve`/`pending` (checked in `~/.claude/settings*.json`, managed settings and the
+  project's `.claude/`).
+- **Remote clients:** `QA_MCP_TRANSPORT=http QA_MCP_HTTP_TOKEN=$(openssl rand -hex 32) qa-mcp` serves
+  `http://127.0.0.1:8765/mcp`; clients send `Authorization: Bearer <token>`. It won't start without a 24+ character
+  token. Set `QA_MCP_HTTP_HOST`/`QA_MCP_HTTP_PORT` to change the bind, and put TLS in front before binding wider.
+- **Report retention:** on start the server prunes run reports older than 30 days beyond the newest 200
+  (`QA_MCP_RETENTION_DAYS`, `QA_MCP_RETENTION_KEEP_LAST`, `QA_MCP_RETENTION=off`). Baselines, live runs and pending
+  map patches are never deleted, and nothing is deleted when the run store can't be read.
 - **`QA_MCP_CONFIG_ROOTS`** (optional, `:`-separated): your own QA folders, each with `environments/`, `scenarios/`,
   `suites/`, `load/`, `maps/` or a `service-map.yaml`. qa-mcp loads them by name, next to its own `examples/`. Only you
   set this, when registering the server. No tool can widen it. Your home folder or `/` is refused as too broad.
@@ -78,6 +91,7 @@ The work is split into three phases, and the AI is **not** in the execution loop
 | 12 | [Requirements check](docs/12-requirements-check.md) | Original requirements vs. what is built, verified, or missing |
 | 13 | [Advanced QA roadmap](docs/13-advanced-qa-roadmap.md) | Prioritized suggestions: tracing, test effectiveness, coverage, impact selection, messaging correctness, and more |
 | 14 | [Production readiness](docs/14-production-readiness.md) | Limitations that can give a false verdict or block operation, with the fix order (P0 trust, P1 operability, P2 scale/release) |
+| 15 | [Getting started on your project](docs/15-getting-started-on-your-project.md) | Install, register in Claude Code, environment, service map, first journey, suites, load, CI, troubleshooting |
 | — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
 | — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
 | — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |

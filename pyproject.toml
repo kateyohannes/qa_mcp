@@ -8,14 +8,12 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "aio-pika>=9.4",
     "aiodocker>=0.27.0",
     "aiokafka>=0.15.0",
     "aiosqlite>=0.22.1",
     "asyncpg>=0.32.0",
     "fastjsonschema>=2.22.3",
     "httpx>=0.29.0",
-    "hvac>=2.4.0",
     "jinja2>=3.1.6",
     "jsonpatch>=1.49",
     "jsonpath-ng>=1.18.0",
@@ -23,11 +21,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "junit-xml>=1.9",
     "mcp[cli]",
-    "motor>=3.7.1",
-    "mysql-replication>=1.0.17",
-    "nats-py>=2.17.0",
     "openapi-spec-validator>=0.9.0",
-    "oracledb>=26.2.0",
     "orjson>=3.13.0",
     "pathspec>=1.1.1",
     "prance>=26.7.19.0",
@@ -35,17 +29,26 @@ dependencies = [
     "psycopg2-binary>=2.9.13",
     "psycopg[binary]>=3.3.10",
     "pydantic",
-    "pymysql>=1.2.4",
     "python-dotenv>=1.2.4",
     "pyyaml",
     "redis>=5",
-    "schemathesis>=4.36.3",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog",
     "typer>=0.29.4",
     "uvloop>=0.24.0",
     "websockets>=13",
 ]
+
+[project.optional-dependencies]
+# Backends you don't use need not be installed (qa_mcp/optional.py gives the install hint).
+fuzz = ["schemathesis>=4.36.3"]
+mongo = ["motor>=3.7.1"]
+mysql = ["mysql-replication>=1.0.17", "pymysql>=1.2.4"]
+nats = ["nats-py>=2.17.0"]
+oracle = ["oracledb>=26.2.0"]
+rabbitmq = ["aio-pika>=9.4"]
+vault = ["hvac>=2.4.0"]
+all = ["qa-mcp[fuzz,mongo,mysql,nats,oracle,rabbitmq,vault]"]
 
 [project.scripts]
 qa-mcp = "qa_mcp.server:main"

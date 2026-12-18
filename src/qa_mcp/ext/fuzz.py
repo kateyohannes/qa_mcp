@@ -8,6 +8,7 @@ import httpx
 
 from qa_mcp.config.load import load_environment
 from qa_mcp.ids import validate_service
+from qa_mcp.optional import need
 from qa_mcp.paths import fuzz_file
 from qa_mcp.secrets.redact import REDACTOR
 
@@ -86,6 +87,7 @@ def _execute(
     path: str | None,
     headers: dict[str, str],
 ) -> list[dict[str, str]]:
+    need("schemathesis")
     import schemathesis
 
     if source.startswith(("http://", "https://")):

@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
+from qa_mcp.optional import need
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.health import Health
 from qa_mcp.watchers.ring import Ring
@@ -142,6 +143,7 @@ class RabbitTapWatcher:
     async def start(self) -> None:
         if self._connection is not None or not self.url:
             return
+        need("aio_pika")
         import aio_pika
 
         self._connection = await aio_pika.connect_robust(self.url, timeout=5)

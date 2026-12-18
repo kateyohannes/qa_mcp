@@ -341,3 +341,29 @@ failure kind and tool, env-configurable limits). Problems found while doing it, 
 Verification: **335 unit tests passed** (`test_production_p0.py`, `test_production_p1.py`), ruff/mypy clean,
 schemas unchanged, `scripts/mcp_smoke.py` lists 46 tools over stdio, 56 integration tests collect (new:
 `test_recovery.py`, `test_store_postgres.py`). Integration, image build and workflows need Docker / GitHub.
+
+
+## Integration run 2 and gap fixes (2026-12-18)
+
+Run on the local test bed (`--profile cdc`), Docker 29.9.3, k6 installed. `-m "integration and not oracle"`:
+**55 passed, 1 failed** (56 selected).
+
+| Result | Cause | Fix |
+|---|---|---|
+| 2 failed, `test_cdc.py` (before the fix) | Not Debezium: the connector was RUNNING and the topic offsets moved on insert. aiokafka's `consumer.topics()` fetches metadata without storing it, so `partitions_for_topic()` returned None for the existing `cdc.public.orders`; the watcher assigned nothing and never retried. | `watchers/kafka_meta.topic_partitions()` reads topics and partitions from one fetch; a topic listed without partitions waits for the refresh. `list_topics` had the same bug (0 partitions). All 3 CDC tests pass. |
+| 1 failed, `test_phase2::test_phase2_hundred` | 9/100 scenarios: `pg_main payments INSERT not met`. payment-svc did not write in time after the earlier tests restarted it. | None needed in qa-mcp: the test passes twice when run alone (30s, 25s). **Order-dependent flake in the test bed**; a drain/settle step before it would remove it. |
+
+Other gaps fixed in the same change (see CHANGELOG "Unreleased"):
+- `prune` protected runs read from SQLite only, so with the Postgres store it could delete baselines and live runs.
+  Now both stores; unreadable store → nothing deleted.
+- Retention runs at server start. `readiness.approval_guard` and `qa-mcp-cli doctor` check the deny rules.
+- Optional backends are extras; a base install (no extras) was verified to start and list 46 tools.
+- `QA_MCP_TRANSPORT=http`: streamable HTTP behind a required bearer token, verified live (401 without the token,
+  46 tools with it).
+- `scripts/mcp_smoke.py` mypy errors; shutdown on a never-used store warned `no such table: runs`.
+
+Verification: **351 unit tests passed**, 12 skipped; ruff and mypy strict clean (100 files).
+
+Still open (human or out of scope here): real-flow eval, 24h soak, three unattended Jenkins nights, release tags,
+the Oracle CDC test (`QA_MCP_ORACLE=1`, `oracle-cdc` profile). Large modules (`server.py`, `engine/runs.py`,
+`runner/side_effects.py`, ~750 lines each) were left as they are.

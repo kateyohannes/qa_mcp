@@ -2841,14 +2841,12 @@ name = "qa-mcp"
 version = "0.3.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aio-pika" },
     { name = "aiodocker" },
     { name = "aiokafka" },
     { name = "aiosqlite" },
     { name = "asyncpg" },
     { name = "fastjsonschema" },
     { name = "httpx" },
-    { name = "hvac" },
     { name = "jinja2" },
     { name = "jsonpatch" },
     { name = "jsonpath-ng" },
@@ -2856,11 +2854,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "junit-xml" },
     { name = "mcp", extra = ["cli"] },
-    { name = "motor" },
-    { name = "mysql-replication" },
-    { name = "nats-py" },
     { name = "openapi-spec-validator" },
-    { name = "oracledb" },
     { name = "orjson" },
     { name = "pathspec" },
     { name = "prance" },
@@ -2868,16 +2862,48 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg2-binary" },
     { name = "pydantic" },
-    { name = "pymysql" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "redis" },
-    { name = "schemathesis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
     { name = "typer" },
     { name = "uvloop" },
     { name = "websockets" },
+]
+
+[package.optional-dependencies]
+all = [
+    { name = "aio-pika" },
+    { name = "hvac" },
+    { name = "motor" },
+    { name = "mysql-replication" },
+    { name = "nats-py" },
+    { name = "oracledb" },
+    { name = "pymysql" },
+    { name = "schemathesis" },
+]
+fuzz = [
+    { name = "schemathesis" },
+]
+mongo = [
+    { name = "motor" },
+]
+mysql = [
+    { name = "mysql-replication" },
+    { name = "pymysql" },
+]
+nats = [
+    { name = "nats-py" },
+]
+oracle = [
+    { name = "oracledb" },
+]
+rabbitmq = [
+    { name = "aio-pika" },
+]
+vault = [
+    { name = "hvac" },
 ]
 
 [package.dev-dependencies]
@@ -2893,14 +2919,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aio-pika", specifier = ">=9.4" },
+    { name = "aio-pika", marker = "extra == 'rabbitmq'", specifier = ">=9.4" },
     { name = "aiodocker", specifier = ">=0.27.0" },
     { name = "aiokafka", specifier = ">=0.15.0" },
     { name = "aiosqlite", specifier = ">=0.22.1" },
     { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "fastjsonschema", specifier = ">=2.22.3" },
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "hvac", specifier = ">=2.4.0" },
+    { name = "hvac", marker = "extra == 'vault'", specifier = ">=2.4.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "jsonpatch", specifier = ">=1.49" },
     { name = "jsonpath-ng", specifier = ">=1.18.0" },
@@ -2908,11 +2934,11 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "junit-xml", specifier = ">=1.9" },
     { name = "mcp", extras = ["cli"] },
-    { name = "motor", specifier = ">=3.7.1" },
-    { name = "mysql-replication", specifier = ">=1.0.17" },
-    { name = "nats-py", specifier = ">=2.17.0" },
+    { name = "motor", marker = "extra == 'mongo'", specifier = ">=3.7.1" },
+    { name = "mysql-replication", marker = "extra == 'mysql'", specifier = ">=1.0.17" },
+    { name = "nats-py", marker = "extra == 'nats'", specifier = ">=2.17.0" },
     { name = "openapi-spec-validator", specifier = ">=0.9.0" },
-    { name = "oracledb", specifier = ">=26.2.0" },
+    { name = "oracledb", marker = "extra == 'oracle'", specifier = ">=26.2.0" },
     { name = "orjson", specifier = ">=3.13.0" },
     { name = "pathspec", specifier = ">=1.1.1" },
     { name = "prance", specifier = ">=26.7.19.0" },
@@ -2920,17 +2946,19 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "psycopg2-binary", specifier = ">=2.9.13" },
     { name = "pydantic" },
-    { name = "pymysql", specifier = ">=1.2.4" },
+    { name = "pymysql", marker = "extra == 'mysql'", specifier = ">=1.2.4" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "pyyaml" },
+    { name = "qa-mcp", extras = ["fuzz", "mongo", "mysql", "nats", "oracle", "rabbitmq", "vault"], marker = "extra == 'all'" },
     { name = "redis", specifier = ">=5" },
-    { name = "schemathesis", specifier = ">=4.36.3" },
+    { name = "schemathesis", marker = "extra == 'fuzz'", specifier = ">=4.36.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
     { name = "structlog" },
     { name = "typer", specifier = ">=0.29.4" },
     { name = "uvloop", specifier = ">=0.24.0" },
     { name = "websockets", specifier = ">=13" },
 ]
+provides-extras = ["fuzz", "mongo", "mysql", "nats", "oracle", "rabbitmq", "vault", "all"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from qa_mcp.optional import need
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.health import Health, supervise_thread
 from qa_mcp.watchers.ring import Ring
@@ -88,6 +89,7 @@ class MysqlBinlogWatcher:
             thread.join(timeout=3)
 
     def _stream(self) -> None:
+        need("pymysqlreplication")
         from pymysqlreplication import BinLogStreamReader
         from pymysqlreplication.row_event import (
             DeleteRowsEvent,

@@ -2,13 +2,23 @@
 
 import asyncio
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from motor.motor_asyncio import AsyncIOMotorClient
+if TYPE_CHECKING:
+    from motor.motor_asyncio import AsyncIOMotorClient
 
+from qa_mcp.optional import need
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.health import Health, supervise
 from qa_mcp.watchers.ring import Ring
+
+
+def _motor_client(url: str) -> "AsyncIOMotorClient[dict[str, Any]]":
+    need("motor")
+    from motor.motor_asyncio import AsyncIOMotorClient
+
+    return AsyncIOMotorClient(url, serverSelectionTimeoutMS=2000)
+
 
 _OPS = {"insert": "INSERT", "update": "UPDATE", "replace": "UPDATE", "delete": "DELETE"}
 
@@ -34,7 +44,7 @@ class MongoWatcher:
             await self._start()
 
     async def _start(self) -> None:
-        self._client = AsyncIOMotorClient(self.url, serverSelectionTimeoutMS=2000)
+        self._client = _motor_client(self.url)
         await self._client.admin.command("ping")
         self._stop.clear()
         self._ready.clear()
@@ -74,7 +84,7 @@ class MongoWatcher:
 
     async def _watch(self) -> None:
         if self._client is None:
-            self._client = AsyncIOMotorClient(self.url, serverSelectionTimeoutMS=2000)
+            self._client = _motor_client(self.url)
             await self._client.admin.command("ping")
         resumed = self._resume is not None
         stream = self._client[self.database].watch(

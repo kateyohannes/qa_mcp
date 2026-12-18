@@ -18,7 +18,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --frozen
+      - run: uv sync --frozen --all-extras
       - name: start testbed (with Debezium CDC)
         run: |
           docker compose -f testbed/docker-compose.yml --profile cdc up -d --build --wait

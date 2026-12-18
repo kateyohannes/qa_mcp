@@ -36,3 +36,23 @@ def test_prune_keeps_protected_runs(tmp_path: Path, monkeypatch) -> None:
     assert running.exists()
     assert "a" * 32 in done["deleted"]
     assert (reports / "audit.jsonl").read_text(encoding="utf-8") == ""
+
+
+def test_prune_deletes_nothing_when_the_store_is_unreadable(tmp_path: Path, monkeypatch) -> None:
+    # Postgres store that cannot be reached: protected runs are unknown, so keep everything.
+    monkeypatch.setenv("QA_MCP_DB", "postgresql+asyncpg://qa:x@127.0.0.1:1/none")
+    reports = tmp_path / "reports"
+    old = reports / ("a" * 32)
+    old.mkdir(parents=True)
+    os.utime(old, (1_000_000_000, 1_000_000_000))
+    result = prune_reports(keep_days=1, keep_last=0, root=reports)
+    assert old.exists()
+    assert result["deleted"] == []
+    assert "unreadable" in str(result["skipped"])
+
+
+def test_auto_prune_can_be_turned_off(monkeypatch) -> None:
+    from qa_mcp.reports.prune import auto_prune
+
+    monkeypatch.setenv("QA_MCP_RETENTION", "off")
+    assert auto_prune() is None

@@ -713,7 +713,8 @@ def load_scenario_from_step(step: Step, variables: dict[str, Any]) -> Scenario:
 
 
 def main() -> None:
-    """Entry point for the `qa-mcp` script: serve MCP over stdio.
+    """Entry point for the `qa-mcp` script: serve MCP over stdio, or over streamable HTTP
+    with a bearer token when QA_MCP_TRANSPORT=http (see qa_mcp/http_transport.py).
 
     SIGTERM stops the server like Ctrl-C. On the way out, runs this process was driving are
     finished as `error` ("aborted: ...") instead of staying `running` forever."""
@@ -722,14 +723,60 @@ def main() -> None:
     def _terminate(signum: int, _frame: object) -> None:
         raise SystemExit(128 + signum)
 
+    import os
+
+    transport = os.environ.get("QA_MCP_TRANSPORT", "stdio").lower()
+    if transport not in {"stdio", "http"}:
+        raise SystemExit(f"QA_MCP_TRANSPORT must be stdio or http, not {transport!r}")
+    if transport == "http":
+        from qa_mcp.http_transport import HttpConfigError, settings
+
+        try:
+            settings()  # fail before anything starts
+        except HttpConfigError as exc:
+            raise SystemExit(str(exc)) from exc
+
     previous = signal.signal(signal.SIGTERM, _terminate)
+    _start_retention()
     try:
-        mcp.run()
+        if transport == "http":
+            from qa_mcp.http_transport import serve
+
+            serve(mcp)
+        else:
+            mcp.run()
     except KeyboardInterrupt:
         pass
     finally:
         signal.signal(signal.SIGTERM, previous)
         _shutdown()
+
+
+def _start_retention() -> None:
+    """Prune old run reports in the background (QA_MCP_RETENTION*, see reports/prune.py)."""
+    import threading
+
+    import structlog
+
+    from qa_mcp.reports.prune import auto_prune
+
+    log = structlog.get_logger("qa_mcp.server")
+
+    def work() -> None:
+        try:
+            result = auto_prune()
+        except Exception as exc:
+            log.warning("retention_failed", error=str(exc))
+            return
+        if result is not None:
+            deleted = result.get("deleted")
+            log.info(
+                "retention_done",
+                deleted=len(deleted) if isinstance(deleted, list) else 0,
+                skipped=result.get("skipped"),
+            )
+
+    threading.Thread(target=work, name="qa-mcp-retention", daemon=True).start()
 
 
 def _shutdown() -> None:
@@ -741,6 +788,7 @@ def _shutdown() -> None:
     async def finish() -> None:
         store = Store()  # a fresh engine: the server's event loop is gone
         try:
+            await store.init()  # a server that never ran anything has no tables yet
             await abort_runs(store, "qa-mcp server stopped", only_owner=OWNER)
         finally:
             await store.engine.dispose()

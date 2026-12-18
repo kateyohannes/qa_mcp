@@ -71,3 +71,56 @@ def test_cdc_collect_respects_offset_floors_and_topics() -> None:
     watcher.accept(envelope, topic="cdc.public.payments", partition=0, offset=9)
     found = asyncio.run(watcher.collect(cursor, datetime.now(UTC)))
     assert [event.raw["offset"] for event in found if event.raw] == [5]
+
+
+class _Cluster:
+    def __init__(self, layout: dict[str, set[int]]) -> None:
+        self.layout = layout
+
+    def topics(self) -> set[str]:
+        return set(self.layout)
+
+    def partitions_for_topic(self, topic: str) -> set[int] | None:
+        return self.layout.get(topic) or None
+
+
+class _Client:
+    def __init__(self, layout: dict[str, set[int]]) -> None:
+        self.layout = layout
+
+    async def fetch_all_metadata(self) -> _Cluster:
+        return _Cluster(self.layout)
+
+
+class _Consumer:
+    """Stale-cache consumer: partitions_for_topic() knows nothing, like aiokafka after topics()."""
+
+    def __init__(self, layout: dict[str, set[int]]) -> None:
+        self._client = _Client(layout)
+        self.assigned: list[object] = []
+        self.seeks: dict[object, int] = {}
+
+    def partitions_for_topic(self, topic: str) -> None:
+        return None
+
+    async def end_offsets(self, tps: list[object]) -> dict[object, int]:
+        return {tp: 7 for tp in tps}
+
+    def assign(self, tps: list[object]) -> None:
+        self.assigned = list(tps)
+
+    def seek(self, tp: object, position: int) -> None:
+        self.seeks[tp] = position
+
+
+async def test_cdc_assigns_existing_topic_from_one_metadata_fetch() -> None:
+    from qa_mcp.watchers.cdc import CdcWatcher
+
+    watcher = CdcWatcher("pg_cdc", "")
+    consumer = _Consumer({"cdc.public.orders": {0}, "cdc.public.payments": set()})
+    watcher._consumer = consumer  # type: ignore[assignment]
+    floors = await watcher._add_topics({"cdc.public.orders", "cdc.public.payments", "cdc.public.x"})
+    assert floors == {"cdc.public.orders:0": 7}
+    assert [tp.topic for tp in consumer.assigned] == ["cdc.public.orders"]  # type: ignore[attr-defined]
+    # A topic without partitions yet, or not created yet, waits for the refresh.
+    assert watcher._waiting == {"cdc.public.payments", "cdc.public.x"}
