@@ -41,7 +41,9 @@ The work is split into three phases, and the AI is **not** in the execution loop
 | 07 | [Roadmap & risks](docs/07-roadmap-and-risks.md) | Build order, pitfalls, open decisions |
 | 08 | [Suggestions](docs/08-suggestions.md) | Design review: tracing, AsyncAPI, test data, baselines, failure testing, MVP scope |
 | 09 | [Build plan](docs/09-build-plan.md) | Overview of phases 0–8: stack, repo layout, tasks, acceptance checks |
+| 10 | [Journey testing](docs/10-journey-testing.md) | Multi-hop flow checks: current support, gaps, proposed dynamic journeys |
 | — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
 | — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
 | — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |
 | — | [Fix prompt](docs/prompts/fix-code-audit-blockers.md) | Agent prompt to fix code audit blockers B1–B7 + hygiene |
+| — | [Phase 9 prompt](docs/prompts/phase-9-journey-testing.md) | Agent prompt to build dynamic journey testing |

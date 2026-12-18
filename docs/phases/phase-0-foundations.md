@@ -6,6 +6,19 @@ infrastructure, and demo services with bugs that can be switched on, to test the
 **Done when:** Claude calls `health`, the test bed is up, and validating an invalid
 scenario returns clear errors.
 
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ✅ done.** Code: `pyproject.toml`, `src/qa_mcp/server.py`, `src/qa_mcp/config/`, `testbed/`, `schemas/`.
+
+Where the code differs from this guide (the code is correct):
+- mcp **2.3**: `MCPServer` (from `mcp.server.mcpserver`) replaces `FastMCP`. The snippet below is updated.
+- Images pinned: `redpandadata/redpanda:v24.3.1`, `jaegertracing/all-in-one:1.62.0`, `nats:2.10`. NATS/Jaeger have no shell, so no compose healthcheck.
+- Demo services use `kafka-python-ng` 2.2.3 (`kafka-python` 2.0.2 breaks on Python 3.12).
+- The test bed grew beyond this guide: MySQL 8.0, Oracle Free (`gvenzl/oracle-free:23-slim-faststart`) and RabbitMQ 3.13 were added in Phase 8.
+
+Open: **H1**: unit tests need Redis unless `QA_MCP_QUEUE=memory` (see [fix prompt](../prompts/fix-code-audit-blockers.md)).
+
 ---
 
 ## Step 0.1 — Initialize the project
@@ -77,14 +90,14 @@ services:
       interval: 5s
 
   redpanda:
-    image: redpandadata/redpanda:latest
+    image: redpandadata/redpanda:v24.3.1
     command: ["redpanda", "start", "--mode", "dev-container", "--smp", "1",
               "--kafka-addr", "internal://0.0.0.0:9092,external://0.0.0.0:19092",
               "--advertise-kafka-addr", "internal://redpanda:9092,external://localhost:19092"]
     ports: ["19092:19092"]
 
   nats:
-    image: nats:2
+    image: nats:2.10
     command: ["-js"]
     ports: ["4222:4222", "8222:8222"]
 
@@ -100,7 +113,7 @@ services:
     ports: ["8200:8200"]
 
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/all-in-one:1.62.0
     environment: { COLLECTOR_OTLP_ENABLED: "true" }
     ports: ["16686:16686", "4317:4317", "4318:4318"]
 ```

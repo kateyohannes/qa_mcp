@@ -11,6 +11,18 @@ proposes a valid map patch, it's approved, and the map + `last_analyzed_sha` upd
 uv add jsonpatch pyyaml pathspec
 ```
 
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ✅ done, with open blockers.** Code: `discovery/`, `gitwatch/` (classify, review, patch, drift), `spec/asyncapi.py`, `config/classifier_rules.yaml`, `config/wiring_patterns.yaml`.
+
+Where the code differs: pathspec uses the `gitignore` style (`gitwildmatch` is deprecated). `git fetch` is best-effort. Container drift uses substring match. On the fixture repo, 5 of 6 commits are skipped or auto-handled.
+
+Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)):
+- **B1**: `apply_map_patch(approved_by, confirm)` can be approved **by the AI**. Step 6.6 below is updated to the human-approval design
+- **B4**: `scan_repo` / `map_path` accept raw paths
+- Phase 9 extends the service map with structured `routes` / `consumes` (journeys)
+
 ---
 
 ## Step 6.1 — Finalize the service map schema
@@ -116,11 +128,11 @@ Tools:
   otherwise it's split into pages)
 - `propose_map_patch(service, json_patch, rationale)` → validated against the schema + map rules,
   stored as `pending/<id>.json`, and returns a human-readable diff of the map. **Doesn't apply it.**
-- `apply_map_patch(patch_id, approved_by)` → applies, sets `last_analyzed_sha`, and commits the map file
+- `apply_map_patch(patch_id, approval_id)` → applies **only with a human approval** (see below), sets `last_analyzed_sha`, and commits the map file
   (`git commit -m "service-map: <service> <sha_range>"`).
 
 Approval happens outside the AI: in chat, the human says "approve patch X", and the call needs
-`approved_by` plus a confirmation. In CI, this becomes a PR that a human merges.
+a **human approval created outside the AI**: MCP elicitation to the user, or `qa-mcp-cli approve <id>` (interactive, TTY-only), stored as a single-use, expiring record. Tools never take `approved_by`/`confirm` arguments (blocker B1). In Claude Code, add a deny rule for `Bash(qa-mcp-cli approve:*)`. In CI, this becomes a PR that a human merges.
 
 ## Step 6.7 — Drift check (before each run)
 

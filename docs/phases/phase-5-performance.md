@@ -8,6 +8,15 @@ Docker stats show where the bottleneck is, and baselines catch regressions.
 
 Install k6 on the host and in the CI image (`brew install k6` / the official Docker image `grafana/k6`).
 
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ✅ done (ramp profile only inspected).** Code: `perf/k6gen.py`, `perf/runner.py`, `perf/stats.py`, `perf/summary.py`, `load/`.
+
+Where the code differs (k6 **2.2.0**): `--summary-export` stats are flat (`med`, `p(95)`), not under `values`. Tagged series appear only when a threshold names the tag. `p(95)` needs `K6_SUMMARY_TREND_STATS`. `--out json=` writes plain JSON, which the runner gzips. A p95 rise under 10ms is ignored as noise. Saturation = cores used ÷ `NanoCpus` quota.
+
+Open: `load/purchase_ramp.yaml` has not been executed · **H1** the k6 test needs a skip-if when k6 is missing.
+
 ---
 
 ## Step 5.1 — Load profile model

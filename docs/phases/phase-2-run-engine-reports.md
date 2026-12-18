@@ -9,6 +9,15 @@ engine runs many scenarios concurrently, stores the results and writes the repor
 uv add aiosqlite sqlalchemy junit-xml typer
 ```
 
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ✅ done, with open blockers.** Code: `engine/runs.py`, `engine/suite.py`, `engine/queue.py`, `store/db.py`, `reports/render.py`, `cli.py`.
+
+Where the code differs: **the default queue is Redis Streams** (`QA_MCP_QUEUE=memory` for in-process). JUnit XSD isn't vendored. `sqlalchemy[asyncio]` (greenlet) is required. `Context` = `mcp.server.mcpserver.Context`.
+
+Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)): **B3** run_id path traversal in report paths · **H1** unit tests need Redis · **H3** no `reports/` retention.
+
 ---
 
 ## Step 2.1 — Results store
@@ -50,7 +59,7 @@ class JobQueue(Protocol):
     async def get(self) -> Job: ...
     async def ack(self, job: Job) -> None: ...
 
-class InProcessQueue(JobQueue): ...      # asyncio.Queue; replaced by Redis/NATS in Phase 7
+class InProcessQueue(JobQueue): ...      # asyncio.Queue (QA_MCP_QUEUE=memory). Redis Streams is the default since Phase 7
 ```
 
 `engine/worker.py`

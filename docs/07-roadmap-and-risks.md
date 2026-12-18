@@ -11,6 +11,8 @@
 5. **AI layer:** service map discovery, git-diff classifier, failure grouping + analysis
    tools, `compare_runs`.
 
+6. **Journeys (Phase 9):** structured flows → automatic hop-by-hop journey checks. After the audit blockers are fixed.
+
 ## Pitfalls
 
 1. **Context size:** never return raw logs or thousands of events to the AI. Filter and

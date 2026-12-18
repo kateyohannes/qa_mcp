@@ -259,6 +259,12 @@ nightly Jenkins job runs on its own.
 
 ---
 
+## Phase 9: Dynamic journey testing (weeks 17–19)
+
+Structured `routes` / `on_consume` in the service map, a journey planner, a hop-by-hop evaluator with
+payload-to-row checks and strict correlation, a journey timeline in the reports, and a notification-svc
+in the test bed. Full guide: [phases/phase-9-journeys.md](phases/phase-9-journeys.md).
+
 ## Tools by phase
 
 | Phase | Tools added |
@@ -271,6 +277,7 @@ nightly Jenkins job runs on its own.
 | 5 | `run_load_test`, `get_perf_summary`, `set_baseline`, `compare_runs` (stats sampling is internal) |
 | 6 | `list_containers`, `list_topics`, `describe_schema`, `list_vault_paths`, `scan_repo`, `load_asyncapi`, `get_changes_for_review`, `propose_map_patch`, `apply_map_patch`, `check_drift` |
 | 8 | `inject_failure`, `run_schemathesis`, `check_contracts`, `run_security_checks` |
+| 9 | `get_journey` (+ `journey: auto` in scenarios) |
 
 ## Rules that apply to every phase
 

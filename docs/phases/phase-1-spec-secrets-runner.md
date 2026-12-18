@@ -11,6 +11,17 @@ uv add httpx hvac python-dotenv jinja2 jsonpath-ng prance openapi-spec-validator
 uv add --dev respx
 ```
 
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ✅ done, with open blockers.** Code: `secrets/` (`resolver.py`, `redact.py`, `guard.py`), `spec/openapi.py`, `runner/step.py`, `runner/scenario.py`.
+
+Where the code differs: every tool is wrapped by `secrets/guard.py::guarded` (scrubs outputs and errors, plus an audit log). OAS 3.0 → fastjsonschema, OAS 3.1 → jsonschema 2020-12.
+
+Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)):
+- **B2**: `run_step` / `run_scenario` have no production check
+- **B4**: `load_environment` / `load_scenario` accept any file path, and `load_openapi(source)` accepts any URL or file
+
 ---
 
 ## Step 1.1 — Secrets resolver (build this first)

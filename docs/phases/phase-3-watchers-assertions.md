@@ -7,12 +7,29 @@ cache and logs, using **arm → act → collect → assert**.
 decrement and clean logs, and each relevant bug switch makes exactly the right assertion fail.
 
 ```bash
-uv add "psycopg[binary]" psycopg2-binary motor aiokafka nats-py "redis>=5" aiodocker python-oracledb
+uv add "psycopg[binary]" psycopg2-binary motor aiokafka nats-py "redis>=5" aiodocker oracledb
 ```
 
 `psycopg` (v3) is for normal queries. **Logical replication streaming needs `psycopg2`**
 (`LogicalReplicationConnection`) because psycopg 3 doesn't implement the replication protocol.
 Run the psycopg2 stream in a dedicated thread that feeds an asyncio queue.
+
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ✅ done, with gaps.** Code: `watchers/` (postgres, mongo, kafka, nats, redis, mysql, oracle, rabbit, debezium, hub, ring), `runner/side_effects.py`, `infra/docker.py`.
+
+Where the code differs from this guide (the code is correct):
+- PyPI name is **`oracledb`** (not `python-oracledb`).
+- Postgres: the default watcher is **audit-trigger mode** (`qa_audit`). `LogicalPostgresWatcher` (wal2json) exists, but wal2json also needs `output_plugin_libraries=wal2json` set.
+- Redis 7 emits **`incrby`** for `DECRBY` (DECRBY is implemented as INCRBY). `op: decr` matches that event.
+- `seats UPDATE count: 2` also matches one event whose numeric delta is 2.
+- aiokafka 0.15 `describe_consumer_groups` → members are on `response.groups[0]`.
+
+Open (see [fix prompt](../prompts/fix-code-audit-blockers.md) and [Phase 9](phase-9-journeys.md)):
+- **B6**: Oracle is a **polled trigger table** (`qa_cdc`), not Debezium/LogMiner. NATS has no JetStream consumed check
+- Correlation: `_narrow()` falls back to untraced events, which can give false passes under concurrency (fixed in Phase 9)
+- Multi-hop journeys must be written by hand, with no payload-to-row checks and no hop order (Phase 9)
 
 ---
 
@@ -65,7 +82,7 @@ SELECT pg_create_logical_replication_slot('qa_mcp', 'wal2json');  -- or pgoutput
 ```
 Stream with psycopg2's `LogicalReplicationConnection` (`cur.start_replication(slot_name='qa_mcp', decode=True, options={'format-version': '2'})`).
 wal2json format v2 sends one JSON per row change (`action` I/U/D, `table`, `columns`) → `ChangeEvent`.
-The test bed image includes wal2json (Phase 0). For real databases, check that the plugin is installed or use `pgoutput` + a parser.
+The test bed image includes wal2json (Phase 0), and it also needs `output_plugin_libraries=wal2json`. For real databases, check that the plugin is installed or use `pgoutput` + a parser.
 Track the LSN as the cursor, and confirm the flush position periodically so WAL doesn't build up.
 **Always drop the slot on shutdown**, and add a startup check for orphaned `qa_mcp*` slots
 (a forgotten slot fills the database server's disk).
@@ -107,8 +124,8 @@ manually assigned to the watched topics, so it never interferes with real consum
 ```python
 await pubsub.psubscribe("__keyevent@0__:*")   # message channel = event (set, decrby, del...), data = key
 ```
-Match on the key glob + op. **Normalize op names:** Redis reports `DECR`/`DECRBY` as `decrby`, `INCR`/`INCRBY` as
-`incrby`, `SETEX` as `set` + `expire`. So `op: decr` in a scenario must match the `decrby` event. Keep a mapping table
+Match on the key glob + op. **Normalize op names:** Redis 7 reports `DECR`/`DECRBY` as **`incrby`** (DECRBY is implemented as INCRBY), `INCR`/`INCRBY` as
+`incrby`, `SETEX` as `set` + `expire`. So `op: decr` in a scenario must match the `incrby` event (check the sign of the value change). Keep a mapping table
 in `watchers/redis.py`. For a value check, read the key after the event arrives
 (`GET`, `HGETALL`). For streams, use `XREAD` from the ID recorded at arm time.
 

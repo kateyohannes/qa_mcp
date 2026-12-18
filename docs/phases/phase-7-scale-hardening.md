@@ -10,6 +10,18 @@ and the nightly Jenkins job runs on its own.
 uv add uvloop orjson prometheus-client asyncpg
 ```
 
+
+## Implementation status (code check at `17a2600`, 2026-12-17)
+
+**Status: ⚠️ partly done.** Code: `engine/redis_queue.py`, `engine/worker.py`, `isolation.py`, `analysis/flaky.py`, `ops/metrics.py`, `ops/soak.py`, `deploy/`.
+
+Where the code differs: Redis Streams queue (not NATS). Ephemeral isolation returns a compose project name only (no Testcontainers). A 1,000-job Redis run with 4 in-process consumers passed.
+
+Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)):
+- **B5**: the engine queues on `qa:jobs:<run_id>`, but `qa-worker` reads `qa:jobs`, so **external workers never get jobs**
+- **B1**: approval-gated tools accept `approved_by` from the AI · **B2**: production policy only on `start_run` / load
+- **Human tasks:** 24h soak (`docs/evals/soak.png`), 3 unattended Jenkins nights, `v1.0.0` tag
+
 ---
 
 ## Step 7.1 — Distributed queue
@@ -23,6 +35,7 @@ XACK qa:jobs qa-workers <msg-id>
 XAUTOCLAIM qa:jobs qa-workers <worker-id> 300000 0   # reclaim jobs from dead workers after 5 min
 ```
 
+- **One stream for everyone:** the engine (embedded mode) and external `qa-worker`s both use `qa:jobs` / group `qa-workers`. Run completion is counted in the store, not with `queue.join()` (blocker B5)
 - Idempotent: a reclaimed job checks the store first, and if the scenario result already exists it just acks
 - Cancel: `SET qa:cancel:<run_id> 1`, which workers check between scenarios and between steps
 
@@ -79,7 +92,8 @@ scenario_history(scenario TEXT, env TEXT, git_sha TEXT, run_id TEXT, ok BOOL, ts
   transaction that's rolled back; if it succeeds, warn (or refuse in strict mode).
 - **Audit log:** every tool call → `audit(ts, tool, args_redacted, caller, result_status)`.
 - **Rate limits:** max concurrent runs per env, max scenarios per run, max load duration.
-- **Approval-gated tools:** `apply_map_patch`, `set_baseline`, `inject_failure` (Phase 8) need `approved_by`.
+- **Approval-gated tools:** `apply_map_patch`, `set_baseline`, `inject_failure` (Phase 8) need a **human approval record** (MCP elicitation or interactive `qa-mcp-cli approve`), never an `approved_by` argument the AI can fill in (blocker B1).
+- **One policy module** (`policy.require(env, action)`) checked by every tool, the engine and workers (blocker B2).
 
 ## Step 7.7 — Self-observability
 
