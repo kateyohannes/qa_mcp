@@ -420,6 +420,9 @@ async def arm_watchers(env: str, spec: str) -> dict[str, Any]:
             elif connection.kind == "nats":
                 nats_watcher = await hub.open_nats(environment, resolver)
                 armed.append((nats_watcher, await nats_watcher.arm(names)))
+            elif connection.kind == "rabbit":
+                rabbit = await hub.open_rabbit(environment, resolver)
+                armed.append((rabbit, await rabbit.arm(names)))
             else:
                 raise ValueError(f"connection {name} kind {connection.kind} cannot be armed")
         except Exception as exc:
@@ -497,7 +500,7 @@ def check_contracts(
     kind: str = "asyncapi",
     consumer: str = "",
 ) -> dict[str, object]:
-    """Report breaking OpenAPI or AsyncAPI changes. Name the consumer when one is known."""
+    """Report breaking OpenAPI, AsyncAPI, or Pact changes. Name the consumer when one is known."""
     return read_contracts(old_text, new_text, kind, consumer)
 
 

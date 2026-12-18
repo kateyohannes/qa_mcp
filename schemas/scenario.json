@@ -1,5 +1,45 @@
 {
   "$defs": {
+    "ChaosHook": {
+      "additionalProperties": false,
+      "properties": {
+        "at_step": {
+          "title": "At Step",
+          "type": "string"
+        },
+        "container": {
+          "title": "Container",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "stop",
+            "pause",
+            "restart",
+            "network_delay"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "duration": {
+          "default": "5s",
+          "title": "Duration",
+          "type": "string"
+        },
+        "approved_by": {
+          "default": "",
+          "title": "Approved By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_step",
+        "container",
+        "action"
+      ],
+      "title": "ChaosHook",
+      "type": "object"
+    },
     "DbExpect": {
       "additionalProperties": false,
       "properties": {
@@ -110,6 +150,13 @@
           "title": "Redis",
           "type": "array"
         },
+        "rabbit": {
+          "items": {
+            "$ref": "#/$defs/RabbitExpect"
+          },
+          "title": "Rabbit",
+          "type": "array"
+        },
         "logs": {
           "items": {
             "$ref": "#/$defs/LogExpect"
@@ -149,6 +196,11 @@
           "additionalProperties": true,
           "title": "Match",
           "type": "object"
+        },
+        "schema": {
+          "default": false,
+          "title": "Schema",
+          "type": "boolean"
         }
       },
       "required": [
@@ -193,6 +245,26 @@
         "container"
       ],
       "title": "LogExpect",
+      "type": "object"
+    },
+    "RabbitExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "queue": {
+          "title": "Queue",
+          "type": "string"
+        },
+        "op": {
+          "const": "ack",
+          "default": "ack",
+          "title": "Op",
+          "type": "string"
+        }
+      },
+      "required": [
+        "queue"
+      ],
+      "title": "RabbitExpect",
       "type": "object"
     },
     "RedisExpect": {
@@ -311,16 +383,15 @@
       "type": "boolean"
     },
     "chaos": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "at_step": {"type": "string"},
-        "container": {"type": "string"},
-        "action": {"type": "string", "enum": ["stop", "pause", "restart", "network_delay"]},
-        "duration": {"type": "string"},
-        "approved_by": {"type": "string"}
-      },
-      "required": ["at_step", "container", "action"]
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChaosHook"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

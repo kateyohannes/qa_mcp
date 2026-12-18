@@ -23,6 +23,7 @@ class Connection(Strict):
         "kafka",
         "nats",
         "redis",
+        "rabbit",
         "docker",
         "vault",
     ]
@@ -63,6 +64,11 @@ class RedisExpect(Strict):
     op: str
 
 
+class RabbitExpect(Strict):
+    queue: str
+    op: Literal["ack"] = "ack"
+
+
 class LogExpect(Strict):
     container: str
     no_match: str | None = None
@@ -77,6 +83,7 @@ class Expect(Strict):
     db: list[DbExpect] = Field(default_factory=list)
     kafka: list[KafkaExpect] = Field(default_factory=list)
     redis: list[RedisExpect] = Field(default_factory=list)
+    rabbit: list[RabbitExpect] = Field(default_factory=list)
     logs: list[LogExpect] = Field(default_factory=list)
 
 

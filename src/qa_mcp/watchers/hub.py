@@ -15,6 +15,7 @@ from qa_mcp.watchers.mysql import MysqlBinlogWatcher
 from qa_mcp.watchers.nats import NatsWatcher
 from qa_mcp.watchers.oracle import OracleWatcher
 from qa_mcp.watchers.postgres import PostgresWatcher
+from qa_mcp.watchers.rabbit import RabbitWatcher
 from qa_mcp.watchers.redis import RedisWatcher
 
 _SECRET = re.compile(r"\{\{\s*secret:([^}]+)\}\}")
@@ -29,6 +30,7 @@ class Hub:
         self.mysql: dict[str, MysqlBinlogWatcher] = {}
         self.oracle: dict[str, OracleWatcher] = {}
         self.nats: dict[str, NatsWatcher] = {}
+        self.rabbit: dict[str, RabbitWatcher] = {}
         self._open = asyncio.Lock()
 
     async def open_postgres(
@@ -117,6 +119,17 @@ class Hub:
                 self.oracle[name] = watcher
             return watcher
 
+    async def open_rabbit(
+        self, environment: Environment, resolver: SecretResolver
+    ) -> RabbitWatcher:
+        async with self._open:
+            name, connection = _one(environment, "rabbit")
+            watcher = self.rabbit.get(name)
+            if watcher is None:
+                watcher = RabbitWatcher(name, reveal(connection.url, environment, resolver))
+                self.rabbit[name] = watcher
+            return watcher
+
     async def open_nats(self, environment: Environment, resolver: SecretResolver) -> NatsWatcher:
         async with self._open:
             name, connection = _one(environment, "nats")
@@ -138,6 +151,7 @@ class Hub:
             *self.mysql.values(),
             *self.oracle.values(),
             *self.nats.values(),
+            *self.rabbit.values(),
         ]
         for watcher in opened:
             await watcher.close()
@@ -148,6 +162,7 @@ class Hub:
         self.mysql.clear()
         self.oracle.clear()
         self.nats.clear()
+        self.rabbit.clear()
 
 
 def reveal(url: str, environment: Environment, resolver: SecretResolver) -> str:

@@ -12,6 +12,7 @@
             "kafka",
             "nats",
             "redis",
+            "rabbit",
             "docker",
             "vault"
           ],
@@ -71,6 +72,11 @@
     "is_production": {
       "default": false,
       "title": "Is Production",
+      "type": "boolean"
+    },
+    "strict_drift": {
+      "default": false,
+      "title": "Strict Drift",
       "type": "boolean"
     },
     "concurrency_per_service": {

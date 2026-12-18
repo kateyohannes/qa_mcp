@@ -67,6 +67,10 @@ The queue is Redis Streams (`XADD` / `XREADGROUP` / `XAUTOCLAIM`), not NATS. `uv
 
 `mysql-replication` 1.0.17 tails MySQL 8.0 row events (`SHOW MASTER STATUS` is gone in 8.4, so the image stays 8.0). `MysqlBinlogWatcher` with an empty URL still accepts `push()` for the unit test. Oracle uses `oracledb` thin mode and polls `qa_cdc`; the integration test creates that table and an insert trigger. This is not LogMiner and not a Debezium connector. `parse_debezium` is unchanged. NATS uses `nats-py` core subscribe; `collect` returns publishes after `arm`. `docker_stats` takes two `aiodocker` samples and returns the same fields as the load-test sampler. `Engine.start` queues on Redis stream `qa:jobs:<run_id>` unless `QA_MCP_QUEUE=memory`. The external `qa-worker` still listens on `qa:jobs`, so it does not take those jobs. `qa-mcp-cli soak --seconds` defaults to 86400 and exits 1 when RSS after warm-up grows more than 10%. A 90-second run on this machine returned `samples=90 grew=False`. The 24-hour soak was not executed, and `docs/evals/soak.png` was not written.
 
+## 2026-12-17: MySQL bug row, RabbitMQ, Pact, notifications
+
+payment-svc inserts `shop.payments` in MySQL unless `BUG_NO_MYSQL_INSERT=1`, and publishes `payments` to RabbitMQ. `BUG_NO_RABBIT_ACK=1` leaves that message unacked. `RabbitWatcher` reads `message_stats.ack` from the management API on port 15672. `examples/scenarios/payment_effects.yaml` expects both, so the purchase suite itself stays on its original checks. `check_contracts(..., kind="pact")` treats the first document as a Pact file and the second as the provider OpenAPI. `notify_run` always writes `reports/notifications/<run_id>.txt`. Slack, Telegram (`QA_MCP_TELEGRAM_BOT_TOKEN` and `QA_MCP_TELEGRAM_CHAT_ID`), and email (`QA_MCP_SMTP_HOST` and `QA_MCP_EMAIL_TO`) are added when those variables are set.
+
 ### Known assumptions (not errors, just open decisions)
 - Language is Python (recommended, still unchecked in the 07 open decisions)
 - Queue: Redis Streams in Phase 7 (NATS is the alternative)
@@ -78,3 +82,50 @@ The queue is Redis Streams (`XADD` / `XREADGROUP` / `XAUTOCLAIM`), not NATS. `uv
 - No open decision blocks Phase 0
 - Caveat: library APIs and versions were checked against known behaviour, not by running them. Recheck at the start of each phase (procedure in START-HERE §4)
 - **Status: ready to start Phase 0**
+
+---
+
+## 2026-12-17: code audit (implementation phases 0–8)
+
+Commits `c3a42ea`..`258130e`. About 12k lines in `src/` + `tests/`, 40 MCP tools, 2 prompts, 2 resources.
+
+### What was run
+| Check | Result |
+|---|---|
+| Unit tests (`-m "not integration"`) | **73 pass, 1 fail**. The failure is `test_k6_inspect_accepts_the_purchase_script`, because k6 isn't installed in the audit environment (it needs a skip-if) |
+| Unit tests with default settings | 6 fail. They need a running Redis because `QA_MCP_QUEUE` defaults to `redis` |
+| mypy strict | clean (74 files) |
+| ruff check / format | 1 error (`reports/render.py:23` E501), 11 files not formatted |
+| Integration tests | **not run in this audit** (needs the Docker test bed) |
+| Secret leak scan of `reports/` (158 runs, 17 MB) for test bed secrets | none found |
+
+### Good
+- `guarded` wrapper: every tool output and exception is redacted, plus an audit log
+- k6 gets secrets through `__ENV`, never written to the script. Postgres slots are dropped on close and orphans are cleaned up
+- Production guard on `start_run` and `run_load_test`. A read-only suite allows GET only
+- `docs/AUDIT.md` honestly records each phase's deviations
+
+### Blockers (must fix before v1.0 / use on real systems)
+| # | Issue | Where | Fix |
+|---|---|---|---|
+| B1 | **Approval gates can be satisfied by the AI itself.** `approved_by` / `confirm` are ordinary tool arguments | `set_baseline`, `apply_map_patch`, `inject_failure` | Approval outside the AI: MCP elicitation to the user, or approve only through the CLI / a signed approval file |
+| B2 | **Production guard bypass.** No `is_production` check in the state-changing tools | `run_step`, `run_scenario`, `run_schemathesis`, `run_security_checks` | One `policy.check(env, action)` called by every tool that sends requests |
+| B3 | **Path traversal.** `run_id` / `group_id` are joined straight into paths, so `write_report("../../x", ...)` writes outside `reports/` | `analysis/evidence.py`, `perf/runner.py` and the other `reports/<run_id>` readers | Validate IDs (`^[0-9a-f]{32}$`) and check the resolved path stays under `reports/` |
+| B4 | **Environment allowlist bypass.** `resolve_named_file` accepts any existing file path | `paths.py` → `load_environment`, `load_scenario` | Environments only by name from `environments/` |
+| B5 | **Scale-out workers never receive jobs.** The engine queues to `qa:jobs:<run_id>`, but `qa-worker` reads `qa:jobs` | `engine/queue.py`, `engine/worker.py` | One stream (or worker discovery of run streams). Integration test: external worker completes a run |
+| B6 | **Oracle CDC is a polled trigger table**, not Debezium/LogMiner. NATS has no JetStream "consumed" check | `watchers/oracle.py`, `watchers/nats.py` | Debezium Oracle connector → existing `parse_debezium`. JetStream consumer info |
+| B7 | **Security checks and fuzzing are demo-specific**: hardcoded `/orders`, logins with only a username and no secret refs, Schemathesis unauthenticated at `/openapi.json` | `ext/security.py`, `ext/fuzz.py` | Drive from the loaded OpenAPI + env secret refs. Configurable spec URL and auth |
+
+### Phase checklist items not done
+- Phase 4: evals were run on the **demo** services, not a real ticketing flow
+- Phase 7: 24h soak, 3 unattended Jenkins nights, `docs/evals/soak.png`
+- Phase 8: MySQL and RabbitMQ bug rows, Pact, and Slack/Telegram/email notifications are in the tree. The 24h soak is still open.
+- No `v0.1.0-mvp` / `v1.0.0` git tags. Package version is still `0.0.1`
+
+### Hygiene
+- Default unit tests to `QA_MCP_QUEUE=memory` in `tests/conftest.py`. Skip k6 tests when k6 isn't installed
+- Fix ruff. Add a retention policy for `reports/` (158 runs already)
+
+### Verdict
+**Ready as an MVP on the local test bed.** **Not ready** for v1.0, unattended CI, or any real or shared
+environment until B1–B5 are fixed. For the CBE stack (Oracle), B6 is needed for real change detection.

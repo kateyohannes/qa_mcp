@@ -5,8 +5,8 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status: Phase 8 (extensions) is in the tree.** Schemathesis fuzzes a service, contract checks flag breaking OpenAPI and AsyncAPI diffs, failure injection stops a container and restores it, and security checks cover missing auth, IDOR, and mass assignment. Slack is notified when `QA_MCP_SLACK_WEBHOOK` is set. Phase 7 scale and hardening stays in place.
-> Begin with [docs/START-HERE.md](docs/START-HERE.md). The design discussion is from 2026-12-17.
+> **Status (2026-12-17 code audit): MVP works on the local test bed. Not ready for v1.0 / real environments.**
+> 7 blockers (B1–B7) are listed in [docs/AUDIT.md](docs/AUDIT.md#2026-12-17-code-audit-implementation-phases-08). Setup: [docs/START-HERE.md](docs/START-HERE.md).
 
 ## Core idea
 
@@ -44,3 +44,4 @@ The work is split into three phases, and the AI is **not** in the execution loop
 | — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
 | — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
 | — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |
+| — | [Fix prompt](docs/prompts/fix-code-audit-blockers.md) | Agent prompt to fix code audit blockers B1–B7 + hygiene |

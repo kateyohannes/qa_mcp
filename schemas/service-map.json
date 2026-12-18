@@ -1,5 +1,50 @@
 {
   "$defs": {
+    "LibraryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repo"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        }
+      },
+      "title": "LibraryEntry",
+      "type": "object"
+    },
+    "RepoRef": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "local_path": {
+          "title": "Local Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "local_path"
+      ],
+      "title": "RepoRef",
+      "type": "object"
+    },
     "ServiceEntry": {
       "additionalProperties": false,
       "properties": {
@@ -41,10 +86,6 @@
           "title": "Depends On",
           "type": "array"
         },
-        "asyncapi": {
-          "anyOf": [{ "type": "string" }, { "type": "null" }],
-          "default": null
-        },
         "openapi": {
           "anyOf": [
             {
@@ -56,6 +97,18 @@
           ],
           "default": null,
           "title": "Openapi"
+        },
+        "asyncapi": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asyncapi"
         },
         "container": {
           "anyOf": [
@@ -109,16 +162,38 @@
   },
   "additionalProperties": false,
   "properties": {
-    "schema_version": { "type": "integer", "default": 1 },
-    "repos": { "type": "object" },
-    "libraries": { "type": "object" },
-    "external_topics": { "type": "array", "items": { "type": "string" } },
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "repos": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RepoRef"
+      },
+      "title": "Repos",
+      "type": "object"
+    },
     "services": {
       "additionalProperties": {
         "$ref": "#/$defs/ServiceEntry"
       },
       "title": "Services",
       "type": "object"
+    },
+    "libraries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LibraryEntry"
+      },
+      "title": "Libraries",
+      "type": "object"
+    },
+    "external_topics": {
+      "items": {
+        "type": "string"
+      },
+      "title": "External Topics",
+      "type": "array"
     },
     "flows": {
       "items": {

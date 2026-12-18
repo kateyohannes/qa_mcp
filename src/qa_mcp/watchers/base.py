@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 class ChangeEvent(BaseModel):
     source: str
-    kind: Literal["db", "kafka", "nats", "redis", "log"]
+    kind: Literal["db", "kafka", "nats", "redis", "rabbit", "log"]
     entity: str
     op: str
     key: str | None = None

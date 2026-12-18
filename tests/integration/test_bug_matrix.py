@@ -26,6 +26,8 @@ BUGS = [
     "BUG_DLQ",
     "BUG_500_ON_NEGATIVE_QTY",
     "BUG_IDOR",
+    "BUG_NO_MYSQL_INSERT",
+    "BUG_NO_RABBIT_ACK",
 ]
 
 CASES = [
@@ -123,6 +125,24 @@ async def _reset_bugs() -> object:
 async def test_bug_matrix(bug: str | None, expected: set[str]) -> None:
     await _recreate(bug)
     result = await run_scenario("local", "examples/scenarios/ticket_purchase.yaml")
+    buy = next(step for step in result["steps"] if step["name"] == "buy")
+    failed = {item["expectation"] for item in buy["effects"] if not item["met"]}
+    assert failed == expected, buy
+    if bug is None:
+        assert result["ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("bug", "expected"),
+    [
+        (None, set()),
+        ("BUG_NO_MYSQL_INSERT", {"mysql_main payments INSERT"}),
+        ("BUG_NO_RABBIT_ACK", {"rabbit payments ack"}),
+    ],
+)
+async def test_payment_effect_bugs(bug: str | None, expected: set[str]) -> None:
+    await _recreate(bug)
+    result = await run_scenario("local", "examples/scenarios/payment_effects.yaml")
     buy = next(step for step in result["steps"] if step["name"] == "buy")
     failed = {item["expectation"] for item in buy["effects"] if not item["met"]}
     assert failed == expected, buy

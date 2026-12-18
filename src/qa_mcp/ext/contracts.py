@@ -86,6 +86,27 @@ def _request_required(operation: dict[str, Any]) -> set[str]:
     return _required(schema if isinstance(schema, dict) else {})
 
 
+def pact_breaking(pact: dict[str, Any], provider: dict[str, Any]) -> list[str]:
+    """A consumer interaction breaks when the provider OpenAPI has no such operation."""
+    paths = provider.get("paths") or {}
+    interactions = pact.get("interactions") or []
+    if not isinstance(paths, dict) or not isinstance(interactions, list):
+        return ["pact or provider document is not an object"]
+    findings: list[str] = []
+    for item in interactions:
+        if not isinstance(item, dict):
+            continue
+        request = item.get("request") or {}
+        if not isinstance(request, dict):
+            continue
+        method = str(request.get("method") or "GET").lower()
+        path = str(request.get("path") or "")
+        operation = paths.get(path)
+        if not isinstance(operation, dict) or method not in operation:
+            findings.append(f"{method.upper()} {path} missing on provider")
+    return findings
+
+
 def consumers_of(channel: str, service_map: dict[str, Any]) -> list[str]:
     services = service_map.get("services") or {}
     if not isinstance(services, dict):
@@ -112,6 +133,12 @@ def check_contracts(
         breaks = openapi_breaking(old, new)
     elif kind == "asyncapi":
         breaks = asyncapi_breaking(old, new)
+    elif kind == "pact":
+        breaks = pact_breaking(old, new)
+        if not consumer:
+            named = old.get("consumer")
+            if isinstance(named, dict) and isinstance(named.get("name"), str):
+                consumer = named["name"]
     else:
         raise ValueError(f"unknown contract kind {kind}")
     who = f" breaks {consumer}" if consumer else ""

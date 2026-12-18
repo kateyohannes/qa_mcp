@@ -31,6 +31,10 @@ connections:
   nats_main:
     kind: nats
     url: nats://127.0.0.1:4222
+  rabbit_main:
+    kind: rabbit
+    url: amqp://qa:qa-rabbit-Local-7731@127.0.0.1:5672/
+    read_only: false
   docker_local:
     kind: docker
     url: unix:///var/run/docker.sock

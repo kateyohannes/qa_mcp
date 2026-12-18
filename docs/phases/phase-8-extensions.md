@@ -79,5 +79,5 @@ The AI analysis link is added once it's written.
 - [x] `run_schemathesis`, `check_contracts`, `inject_failure`, and `run_security_checks` are in the redaction leak test.
 - [x] `inject_failure` requires `approved_by`, refuses `is_production`, and restores the container in a finally block plus a watchdog. `network_delay` errors when `tc` is missing.
 - [x] Tool catalog in `09-build-plan.md` already lists the four tools.
-- [ ] 8.5 MySQL tails a live 8.0 row binlog (`tests/integration/test_gaps.py`). There is still no MySQL bug-matrix row, and RabbitMQ is not implemented.
-- [x] 8.6 posts a run summary when `QA_MCP_SLACK_WEBHOOK` is set. Telegram and email are not implemented.
+- [x] 8.5 MySQL tails a live 8.0 row binlog. `BUG_NO_MYSQL_INSERT` fails only `mysql_main payments INSERT`. RabbitMQ acks are read from the management API, and `BUG_NO_RABBIT_ACK` fails only `rabbit payments ack`.
+- [x] 8.6 writes `reports/notifications/<run_id>.txt` for every finished run. Slack, Telegram, and email are added when `QA_MCP_SLACK_WEBHOOK`, `QA_MCP_TELEGRAM_BOT_TOKEN` plus `QA_MCP_TELEGRAM_CHAT_ID`, or `QA_MCP_SMTP_HOST` plus `QA_MCP_EMAIL_TO` are set. `check_contracts` kind `pact` names a consumer interaction the provider OpenAPI does not offer.

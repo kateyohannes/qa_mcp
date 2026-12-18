@@ -13,6 +13,7 @@ from kafka import KafkaConsumer, KafkaProducer
 from kafka.errors import KafkaError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+logging.getLogger("pika").setLevel(logging.WARNING)
 log = logging.getLogger("payment-svc")
 
 app = FastAPI(title="payment-svc")
@@ -101,12 +102,86 @@ def _handle(raw: bytes, headers: list[tuple[str, bytes]] | None, producer: Kafka
                 (order_id, trace_id),
             )
         conn.commit()
+    _mysql_insert(order_id)
+    _rabbit_ack(order_id)
     _publish(
         producer,
         "payment.completed",
         json.dumps({"order_id": order_id, "status": "paid"}).encode(),
     )
     log.info("paid order %s", order_id)
+
+
+_mysql: Any = None
+_rabbit: Any = None
+
+
+def _mysql_connection() -> Any:
+    global _mysql
+    from urllib.parse import unquote, urlsplit
+
+    import pymysql
+
+    if _mysql is not None:
+        try:
+            _mysql.ping(reconnect=True)
+            return _mysql
+        except pymysql.Error:
+            _mysql = None
+    parsed = urlsplit(os.environ["MYSQL_URL"])
+    _mysql = pymysql.connect(
+        host=parsed.hostname or "mysql",
+        port=parsed.port or 3306,
+        user=unquote(parsed.username or "root"),
+        password=unquote(parsed.password or ""),
+        database=parsed.path.strip("/"),
+        autocommit=True,
+    )
+    return _mysql
+
+
+def _mysql_insert(order_id: int) -> None:
+    if not os.environ.get("MYSQL_URL") or _flag("BUG_NO_MYSQL_INSERT"):
+        if _flag("BUG_NO_MYSQL_INSERT"):
+            log.error("BUG_NO_MYSQL_INSERT set; skipping mysql payments insert")
+        return
+    connection = _mysql_connection()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "CREATE TABLE IF NOT EXISTS payments ("
+            "id INT PRIMARY KEY AUTO_INCREMENT, order_id INT, status VARCHAR(16))"
+        )
+        cursor.execute(
+            "INSERT INTO payments (order_id, status) VALUES (%s, 'paid')",
+            (order_id,),
+        )
+
+
+def _rabbit_channel() -> Any:
+    global _rabbit
+    import pika
+
+    if _rabbit is None or _rabbit.is_closed:
+        _rabbit = pika.BlockingConnection(pika.URLParameters(os.environ["RABBIT_URL"]))
+    return _rabbit.channel()
+
+
+def _rabbit_ack(order_id: int) -> None:
+    if not os.environ.get("RABBIT_URL"):
+        return
+    channel = _rabbit_channel()
+    channel.queue_declare(queue="payments")
+    channel.basic_publish(
+        exchange="",
+        routing_key="payments",
+        body=json.dumps({"order_id": order_id}).encode(),
+    )
+    if _flag("BUG_NO_RABBIT_ACK"):
+        log.error("BUG_NO_RABBIT_ACK set; payments message left unacked")
+        return
+    delivered = channel.basic_get("payments", auto_ack=False)
+    if delivered[0] is not None:
+        channel.basic_ack(delivered[0].delivery_tag)
 
 
 def _loop() -> None:
@@ -129,7 +204,7 @@ def _loop() -> None:
                     log.error("kafka publish failed: %s", exc)
                     producer.close()
                     producer = _producer()
-                except (json.JSONDecodeError, KeyError, ValueError, psycopg.Error) as exc:
+                except (json.JSONDecodeError, KeyError, ValueError, psycopg.Error, OSError) as exc:
                     log.error("failed to handle order.created: %s", exc)
         if handled:
             try:

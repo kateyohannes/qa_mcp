@@ -97,18 +97,63 @@ def test_mysql_row_events_round_trip() -> None:
     assert asyncio.run(_run()) == ["INSERT orders"]
 
 
-async def test_notify_is_a_noop_without_a_webhook(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pact_names_a_missing_provider_operation() -> None:
+    pact = """
+consumer: {name: payment-svc}
+interactions:
+  - request: {method: POST, path: /orders}
+  - request: {method: GET, path: /missing}
+"""
+    provider = """
+paths:
+  /orders:
+    post: {}
+"""
+    result = check_contracts(pact, provider, "pact")
+    assert result["ok"] is False
+    failures = result["failures"]
+    assert isinstance(failures, list)
+    assert failures[0]["detail"] == "GET /missing missing on provider breaks payment-svc"
+
+
+async def test_notify_writes_a_file_without_a_webhook(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.delenv("QA_MCP_SLACK_WEBHOOK", raising=False)
-    assert await notify_run("run", "passed", "reports/run/report.md") == {"posted": False}
-
-
-async def test_notify_posts_the_summary(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("QA_MCP_SLACK_WEBHOOK", "http://slack.test/hook")
-    with respx.mock:
-        route = respx.post("http://slack.test/hook").mock(return_value=httpx.Response(200))
-        result = await notify_run("run", "failed", "reports/run/report.md")
+    monkeypatch.delenv("QA_MCP_TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("QA_MCP_TELEGRAM_CHAT_ID", raising=False)
+    monkeypatch.delenv("QA_MCP_SMTP_HOST", raising=False)
+    monkeypatch.delenv("QA_MCP_EMAIL_TO", raising=False)
+    monkeypatch.setenv("QA_MCP_NOTIFY_DIR", str(tmp_path))
+    result = await notify_run("run", "passed", "reports/run/report.md")
     assert result["posted"] is True
-    assert route.called
+    assert result["channels"] == ["file"]
+    assert (tmp_path / "run.txt").read_text(encoding="utf-8").startswith("qa-mcp run run passed")
+
+
+async def test_notify_posts_the_summary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("QA_MCP_NOTIFY_DIR", str(tmp_path))
+    monkeypatch.setenv("QA_MCP_SLACK_WEBHOOK", "http://slack.test/hook")
+    monkeypatch.setenv("QA_MCP_TELEGRAM_BOT_TOKEN", "token")
+    monkeypatch.setenv("QA_MCP_TELEGRAM_CHAT_ID", "42")
+    monkeypatch.setenv("QA_MCP_SMTP_HOST", "smtp.test")
+    monkeypatch.setenv("QA_MCP_EMAIL_TO", "qa@example.com")
+    sent: list[str] = []
+
+    def _fake_email(text: str) -> None:
+        sent.append(text)
+
+    monkeypatch.setattr("qa_mcp.ext.notify._send_email", _fake_email)
+    with respx.mock:
+        slack = respx.post("http://slack.test/hook").mock(return_value=httpx.Response(200))
+        telegram = respx.post("https://api.telegram.org/bottoken/sendMessage").mock(
+            return_value=httpx.Response(200)
+        )
+        result = await notify_run("run", "failed", "reports/run/report.md")
+    assert result["channels"] == ["file", "slack", "telegram", "email"]
+    assert slack.called
+    assert telegram.called
+    assert sent and sent[0].startswith("qa-mcp run run failed")
 
 
 async def test_security_check_flags_idor(tmp_path: Path) -> None:
