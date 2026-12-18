@@ -3,7 +3,6 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
 import yaml
 
 from qa_mcp.config.models import ServiceMap, Step
@@ -95,9 +94,12 @@ def test_topic_rename_patch_waits_for_approval(tmp_path: Path) -> None:
     )
     assert proposed["ok"] is True
     assert "order.placed" in proposed["diff"]
-    with pytest.raises(PermissionError):
-        apply_map_patch(proposed["patch_id"], approved_by="sam", confirm=False)
-    applied = apply_map_patch(proposed["patch_id"], approved_by="sam", confirm=True)
+    waiting = apply_map_patch(proposed["patch_id"])
+    assert waiting["status"] == "approval_required"
+    from qa_mcp.approvals import preapprove
+
+    preapprove("apply_map_patch", proposed["patch_id"], "sam")
+    applied = apply_map_patch(proposed["patch_id"])
     assert applied["ok"] is True
     saved = yaml.safe_load((repo / "service-map.yaml").read_text(encoding="utf-8"))
     assert saved["services"]["order-svc"]["publishes"] == ["order.placed"]

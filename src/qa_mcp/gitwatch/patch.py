@@ -63,10 +63,16 @@ def propose_map_patch(
     return {"ok": True, "patch_id": patch_id, "diff": diff, "rationale": rationale}
 
 
-def apply_map_patch(patch_id: str, approved_by: str = "", confirm: bool = False) -> dict[str, Any]:
-    """Apply a stored patch, set last_analyzed_sha, and commit the map file."""
-    if not approved_by or not confirm:
-        raise PermissionError("map patches need approved_by and confirm=true")
+def apply_map_patch(patch_id: str) -> dict[str, Any]:
+    """Apply a stored patch after a person has approved this patch id."""
+    from qa_mcp.approvals import consume_sync, request_sync
+
+    try:
+        granted = consume_sync("apply_map_patch", patch_id)
+    except PermissionError as exc:
+        return {"ok": False, "error": str(exc)}
+    if not granted:
+        return request_sync("apply_map_patch", patch_id)
     record = _load_pending(patch_id)
     path = Path(str(record["map_path"]))
     original = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -86,7 +92,7 @@ def apply_map_patch(patch_id: str, approved_by: str = "", confirm: bool = False)
         return {"ok": False, "errors": result["errors"]}
     path.write_text(rendered, encoding="utf-8")
     message = f"service-map: {service} {sha or 'update'}"
-    _commit(path, message, approved_by)
+    _commit(path, message, granted)
     pending = _pending_dir() / f"{patch_id}.json"
     pending.unlink(missing_ok=True)
     return {"ok": True, "map_path": str(path), "sha": sha, "committed": message}

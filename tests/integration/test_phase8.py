@@ -10,6 +10,7 @@ import httpx
 import psycopg
 import pytest
 
+from qa_mcp.approvals import preapprove
 from qa_mcp.ext.fuzz import run_schemathesis
 from qa_mcp.ext.inject import inject_failure
 from qa_mcp.ext.security import run_security_checks
@@ -102,9 +103,8 @@ async def test_security_check_finds_idor() -> None:
 
 
 async def test_stopped_payment_recovers() -> None:
-    held = asyncio.create_task(
-        inject_failure(ENV, PAYMENT, "stop", "4s", approved_by="phase8")
-    )
+    preapprove("inject_failure", f"{ENV}:{PAYMENT}:stop:4s")
+    held = asyncio.create_task(inject_failure(ENV, PAYMENT, "stop", "4s"))
     await asyncio.sleep(1)
     order_id = await _buy()
     await held
@@ -120,9 +120,8 @@ async def test_dlq_bug_does_not_recover() -> None:
     await asyncio.to_thread(_compose, ["payment-svc"], BUG_DLQ="1")
     try:
         await _wait_for_payment_group()
-        held = asyncio.create_task(
-            inject_failure(ENV, PAYMENT, "stop", "3s", approved_by="phase8")
-        )
+        preapprove("inject_failure", f"{ENV}:{PAYMENT}:stop:3s")
+        held = asyncio.create_task(inject_failure(ENV, PAYMENT, "stop", "3s"))
         await asyncio.sleep(1)
         order_id = await _buy()
         await held
@@ -134,5 +133,6 @@ async def test_dlq_bug_does_not_recover() -> None:
 
 
 async def test_network_delay_needs_tc() -> None:
+    preapprove("inject_failure", f"{ENV}:{PAYMENT}:network_delay:1s")
     with pytest.raises(RuntimeError, match="tc"):
-        await inject_failure(ENV, PAYMENT, "network_delay", "1s", approved_by="phase8")
+        await inject_failure(ENV, PAYMENT, "network_delay", "1s")

@@ -102,10 +102,13 @@ class Engine:
         )
         return {"run_id": run_id}
 
-    async def set_baseline(self, run_id: str, approved_by: str = "") -> dict[str, Any]:
+    async def set_baseline(self, run_id: str, ctx: Any | None = None) -> dict[str, Any]:
         validate_run_id(run_id)
-        if not approved_by:
-            raise PermissionError("set_baseline needs approved_by")
+        from qa_mcp.approvals import gate
+
+        decision = await gate("set_baseline", run_id, ctx)
+        if isinstance(decision, dict):
+            return decision
         await self._ensure()
         path = run_dir(run_id) / "perf.json"
         summary = json.loads(path.read_text(encoding="utf-8"))

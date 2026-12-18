@@ -124,7 +124,7 @@ body:
         encoding="utf-8",
     )
     outputs.append(
-        await inject_failure(str(prod), "testbed-payment-svc-1", "stop", "1s", approved_by=SECRET)
+        await inject_failure(str(prod), "testbed-payment-svc-1", "stop", "1s")
     )
 
     blob = json.dumps(outputs) + logs.getvalue()

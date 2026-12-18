@@ -74,7 +74,7 @@ async def test_non_introspect_tools_refuse_production(tmp_path: Path) -> None:
         await run_load_test("purchase_ramp", name),
         await run_schemathesis("order-svc", name),
         await run_security_checks("order-svc", name),
-        await inject_failure(name, "pay", "stop", "1s", approved_by="qa"),
+        await inject_failure(name, "pay", "stop", "1s"),
     ]
     for result in results:
         assert result["ok"] is False

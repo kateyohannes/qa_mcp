@@ -214,7 +214,7 @@ async def test_inject_refuses_production(tmp_path: Path, monkeypatch: pytest.Mon
 
     monkeypatch.setattr(subprocess, "run", boom)
     with pytest.raises(PermissionError, match="production"):
-        await inject_failure(str(env), "pay", "stop", "1s", approved_by="qa")
+        await inject_failure(str(env), "pay", "stop", "1s")
 
 
 async def test_inject_restores_after_cancel(
@@ -234,7 +234,10 @@ async def test_inject_restores_after_cancel(
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     monkeypatch.setattr("qa_mcp.ext.inject._arm_watchdog", lambda *_args: None)
-    task = asyncio.create_task(inject_failure(str(env), "box", "stop", "30s", approved_by="qa"))
+    from qa_mcp.approvals import preapprove
+
+    preapprove("inject_failure", f"{env}:box:stop:30s")
+    task = asyncio.create_task(inject_failure(str(env), "box", "stop", "30s"))
     await asyncio.sleep(0.05)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -257,8 +260,11 @@ async def test_network_delay_reports_missing_tc(
         return _completed(returncode=1)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
+    from qa_mcp.approvals import preapprove
+
+    preapprove("inject_failure", f"{env}:box:network_delay:1s")
     with pytest.raises(RuntimeError, match="tc"):
-        await inject_failure(str(env), "box", "network_delay", "1s", approved_by="qa")
+        await inject_failure(str(env), "box", "network_delay", "1s")
 
 
 async def test_chaos_hook_refuses_production(monkeypatch: pytest.MonkeyPatch) -> None:

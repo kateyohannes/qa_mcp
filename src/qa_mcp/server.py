@@ -279,9 +279,9 @@ def get_perf_summary(run_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
-async def set_baseline(run_id: str, approved_by: str = "") -> dict[str, Any]:
-    """Store this run's per-step p95 as the baseline. Requires approved_by."""
-    return await get_engine().set_baseline(run_id, approved_by)
+async def set_baseline(run_id: str, ctx: Context | None = None) -> dict[str, Any]:
+    """Store this run's per-step p95 as the baseline after a person approves it."""
+    return await get_engine().set_baseline(run_id, ctx)
 
 
 @mcp.tool()
@@ -361,9 +361,9 @@ def propose_map_patch(
 
 @mcp.tool()
 @guarded
-def apply_map_patch(patch_id: str, approved_by: str = "", confirm: bool = False) -> dict[str, Any]:
-    """Apply a stored map patch after a person sets confirm=true, then commit the map."""
-    return commit_map_patch(patch_id, approved_by, confirm)
+def apply_map_patch(patch_id: str) -> dict[str, Any]:
+    """Apply a stored map patch after a person approves that patch, then commit the map."""
+    return commit_map_patch(patch_id)
 
 
 @mcp.tool()
@@ -534,10 +534,10 @@ async def inject_failure(
     container: str,
     action: str,
     duration: str,
-    approved_by: str = "",
+    ctx: Context | None = None,
 ) -> dict[str, object]:
     """Stop, pause, restart, or delay a container, then restore it. Refused on production."""
-    return await inject_container_failure(env, container, action, duration, approved_by)
+    return await inject_container_failure(env, container, action, duration, ctx)
 
 
 @mcp.tool()

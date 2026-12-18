@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from qa_mcp.config.load import load_environment
 from qa_mcp.config.models import ChaosHook, Environment
@@ -113,17 +114,25 @@ async def inject_failure(
     container: str,
     action: str,
     duration: str,
-    approved_by: str = "",
+    ctx: Any | None = None,
 ) -> dict[str, object]:
     """Hold a container outage for `duration`, then restore it."""
     environment = load_environment(env)
+    from qa_mcp.policy import Action, require
+
+    require(environment, Action.CHAOS)
+    from qa_mcp.approvals import gate
+
+    decision = await gate("inject_failure", f"{env}:{container}:{action}:{duration}", ctx)
+    if isinstance(decision, dict):
+        return decision
     chaos = ChaosHook.model_validate(
         {
             "at_step": "inject",
             "container": container,
             "action": action,
             "duration": duration,
-            "approved_by": approved_by,
+            "approved_by": decision,
         }
     )
     restore = await begin_outage(environment, chaos)

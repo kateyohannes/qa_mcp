@@ -3,7 +3,9 @@
 # ruff: noqa: B008
 
 import asyncio
+import getpass
 import shutil
+import sys
 from pathlib import Path
 
 import typer
@@ -24,6 +26,23 @@ def run(
 ) -> None:
     """Run a suite and wait. Exit 0 passed, 1 test failures, 2 engine errors."""
     raise typer.Exit(asyncio.run(_run(suite, env, junit, html, fail_on_error)))
+
+
+@app.command()
+def approve(approval_id: str) -> None:
+    """Confirm one approval by typing its code. Requires a terminal."""
+    from qa_mcp.approvals import approve_sync
+
+    if not sys.stdin.isatty():
+        typer.echo("approve requires a terminal", err=True)
+        raise typer.Exit(2)
+    code = input("approval code: ")
+    try:
+        approve_sync(approval_id, code, getpass.getuser())
+    except PermissionError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"approved {approval_id}")
 
 
 @app.command()
