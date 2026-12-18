@@ -259,17 +259,15 @@ async def test_junit_counts_and_failure_text(tmp_path: Path) -> None:
         str(_suite(tmp_path, "scenarios/bad.yaml", concurrency=1)), str(env), "test"
     )
     await engine.wait(started["run_id"])
-    xml = Path("reports")
-    from qa_mcp.paths import project_root
+    from qa_mcp.paths import reports_root
 
-    text = (project_root() / "reports" / started["run_id"] / "report.junit.xml").read_text()
-    html = (project_root() / "reports" / started["run_id"] / "report.html").read_text()
+    text = (reports_root() / started["run_id"] / "report.junit.xml").read_text()
+    html = (reports_root() / started["run_id"] / "report.html").read_text()
     assert text.count("<testsuite ") == 1
     assert text.count("<testcase ") == 1
     assert "status: wanted 200" in text
     assert "trace_id=trace-1" in text
     assert "bad" in html
-    del xml
 
 
 def test_cli_exit_codes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

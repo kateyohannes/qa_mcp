@@ -17,7 +17,7 @@ from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.engine.queue import Job, JobQueue, queue_for
 from qa_mcp.engine.suite import SuiteSpec, expand_suite, load_suite, parse_duration
-from qa_mcp.paths import project_root
+from qa_mcp.paths import project_root, reports_root
 from qa_mcp.reports.render import summary_markdown, write_reports
 from qa_mcp.runner.models import ScenarioResult
 from qa_mcp.runner.scenario import execute_scenario
@@ -103,7 +103,7 @@ class Engine:
         if not approved_by:
             raise PermissionError("set_baseline needs approved_by")
         await self._ensure()
-        path = project_root() / "reports" / run_id / "perf.json"
+        path = reports_root() / run_id / "perf.json"
         summary = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(summary, dict):
             raise ValueError(f"run {run_id} has no perf summary")
@@ -429,7 +429,7 @@ class Engine:
     async def _write_reports(self, run_id: str) -> None:
         run = await self.store.get_run(run_id)
         pairs = await self._pairs(run_id)
-        directory = project_root() / "reports" / run_id
+        directory = reports_root() / run_id
         written = write_reports(directory, run, pairs)
         await publish_run(directory, run, pairs)
         for kind, path in written.items():

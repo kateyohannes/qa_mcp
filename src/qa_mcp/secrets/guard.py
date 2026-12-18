@@ -11,7 +11,7 @@ import orjson
 import structlog
 
 from qa_mcp.ops.metrics import TOOL_CALLS
-from qa_mcp.paths import project_root
+from qa_mcp.paths import reports_root
 from qa_mcp.secrets.redact import REDACTOR
 
 Tool = Callable[..., Any]
@@ -68,7 +68,7 @@ def _audit(fn: Tool, args: tuple[Any, ...], kwargs: dict[str, Any], status: str)
         "caller": os.environ.get("QA_MCP_CALLER", "mcp"),
         "result_status": status,
     }
-    path = Path(os.environ.get("QA_MCP_AUDIT", str(project_root() / "reports" / "audit.jsonl")))
+    path = Path(os.environ.get("QA_MCP_AUDIT", str(reports_root() / "audit.jsonl")))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("ab") as handle:
         handle.write(orjson.dumps(record) + b"\n")

@@ -1,6 +1,7 @@
 """Phase 5: k6 generation, summary parsing, CPU math, and the load guard."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from qa_mcp.perf.summary import is_regression, parse_summary
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.skipif(shutil.which("k6") is None, reason="k6 not installed")
 def test_k6_inspect_accepts_the_purchase_script(tmp_path: Path) -> None:
     load = load_load_test(str(ROOT / "load" / "purchase_ramp.yaml"))
     scenario = load_scenario(load.scenario)

@@ -9,7 +9,7 @@ from sqlalchemy import JSON, ForeignKey, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from qa_mcp.paths import project_root
+from qa_mcp.paths import reports_root
 
 
 class Base(DeclarativeBase):
@@ -97,7 +97,7 @@ def default_db_url() -> str:
     override = os.environ.get("QA_MCP_DB")
     if override:
         return override
-    path = project_root() / "reports" / "qa.db"
+    path = reports_root() / "qa.db"
     path.parent.mkdir(parents=True, exist_ok=True)
     return f"sqlite+aiosqlite:///{path}"
 

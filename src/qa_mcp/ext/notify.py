@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from qa_mcp.paths import project_root
+from qa_mcp.paths import reports_root
 
 
 async def notify_run(run_id: str, status: str, report: str) -> dict[str, Any]:
@@ -41,7 +41,7 @@ async def notify_run(run_id: str, status: str, report: str) -> dict[str, Any]:
 
 def _write(run_id: str, text: str) -> str:
     configured = os.environ.get("QA_MCP_NOTIFY_DIR", "").strip()
-    directory = Path(configured) if configured else project_root() / "reports" / "notifications"
+    directory = Path(configured) if configured else reports_root() / "notifications"
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{run_id}.txt").write_text(text, encoding="utf-8")
     return "file"

@@ -16,7 +16,7 @@ from qa_mcp.config.load import load_scenario
 from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import _find
-from qa_mcp.paths import project_root, resolve_named_file
+from qa_mcp.paths import project_root, reports_root, resolve_named_file
 from qa_mcp.perf.k6gen import render_script, secret_env_names, service_env
 from qa_mcp.perf.models import LoadTest
 from qa_mcp.perf.stats import bottleneck, sample_point
@@ -26,7 +26,7 @@ from qa_mcp.store.db import Store
 
 
 def read_perf(run_id: str) -> dict[str, Any]:
-    path = project_root() / "reports" / run_id / "perf.json"
+    path = reports_root() / run_id / "perf.json"
     if not path.is_file():
         return {"error": f"run {run_id} has no perf summary"}
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -59,7 +59,7 @@ def compare_saved(run_a: str, run_b: str) -> dict[str, Any]:
 
 
 def _group_titles(run_id: str) -> set[str]:
-    path = project_root() / "reports" / run_id / "groups.json"
+    path = reports_root() / run_id / "groups.json"
     if not path.is_file():
         return set()
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -99,7 +99,7 @@ async def execute_load(
     load: LoadTest,
     environment: Environment,
 ) -> bool:
-    directory = project_root() / "reports" / run_id
+    directory = reports_root() / run_id
     directory.mkdir(parents=True, exist_ok=True)
     scenario = load_scenario(load.scenario)
     script = render_script(scenario, load)

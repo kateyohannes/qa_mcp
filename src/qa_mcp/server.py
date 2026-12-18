@@ -38,7 +38,7 @@ from qa_mcp.gitwatch.review import get_changes_for_review as read_changes
 from qa_mcp.infra.docker import docker_health as read_docker_health
 from qa_mcp.infra.docker import docker_logs as read_docker_logs
 from qa_mcp.infra.docker import docker_stats as read_docker_stats
-from qa_mcp.paths import project_root
+from qa_mcp.paths import reports_root
 from qa_mcp.perf.runner import compare_saved, read_perf
 from qa_mcp.runner.scenario import execute_scenario
 from qa_mcp.secrets.guard import guarded
@@ -191,7 +191,7 @@ async def report_summary(run_id: str) -> str:
 @mcp.resource("report://{run_id}/analysis")
 async def report_analysis(run_id: str) -> str:
     """The analysis markdown written for a run, when one has been saved."""
-    path = project_root() / "reports" / run_id / "analysis.md"
+    path = reports_root() / run_id / "analysis.md"
     if not path.is_file():
         return "No analysis has been written for this run."
     return path.read_text(encoding="utf-8")

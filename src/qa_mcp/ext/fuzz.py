@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from qa_mcp.config.load import load_environment
-from qa_mcp.paths import project_root
+from qa_mcp.paths import reports_root
 from qa_mcp.secrets.redact import REDACTOR
 
 # Seat limits and undocumented 409s are specified behavior. These checks flag
@@ -97,7 +97,7 @@ async def run_schemathesis(
     environment = load_environment(env)
     base = environment.base_urls[service].rstrip("/")
     failures = await asyncio.to_thread(_execute, base, max_examples, path)
-    directory = project_root() / "reports" / "fuzz"
+    directory = reports_root() / "fuzz"
     directory.mkdir(parents=True, exist_ok=True)
     evidence = directory / f"{service}.json"
     evidence.write_text(json.dumps({"failures": failures}, indent=2), encoding="utf-8")

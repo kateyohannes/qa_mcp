@@ -13,7 +13,7 @@ import yaml
 from qa_mcp.analysis.grouping import group_failures, normalize
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.infra.docker import docker_health, docker_logs
-from qa_mcp.paths import project_root
+from qa_mcp.paths import project_root, reports_root
 
 LOG_LIMIT = 50
 BODY_LIMIT = 4096
@@ -140,7 +140,7 @@ async def publish_run(
             records.append(step_record(str(scenario.get("scenario") or ""), step, evidence_id))
     groups = group_failures(records)
     (directory / "groups.json").write_text(json.dumps(groups), encoding="utf-8")
-    group_index = project_root() / "reports" / "group-index"
+    group_index = reports_root() / "group-index"
     group_index.mkdir(parents=True, exist_ok=True)
     run_id = str(run.get("id") or directory.name)
     for group in groups:
@@ -234,7 +234,7 @@ def bound_evidence(
 
 
 def load_groups(run_id: str) -> list[dict[str, Any]]:
-    path = project_root() / "reports" / run_id / "groups.json"
+    path = reports_root() / run_id / "groups.json"
     if not path.is_file():
         return []
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -244,7 +244,7 @@ def load_groups(run_id: str) -> list[dict[str, Any]]:
 
 
 def load_evidence(run_id: str, evidence_id: str) -> dict[str, Any] | None:
-    path = project_root() / "reports" / run_id / "evidence" / f"{_safe(evidence_id)}.json"
+    path = reports_root() / run_id / "evidence" / f"{_safe(evidence_id)}.json"
     if not path.is_file():
         return None
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -254,7 +254,7 @@ def load_evidence(run_id: str, evidence_id: str) -> dict[str, Any] | None:
 
 
 def load_group_index(group_id: str) -> dict[str, Any] | None:
-    path = project_root() / "reports" / "group-index" / f"{group_id}.json"
+    path = reports_root() / "group-index" / f"{group_id}.json"
     if not path.is_file():
         return None
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -277,7 +277,7 @@ def service_map_view(service: str | None = None) -> dict[str, Any]:
 
 
 def write_analysis(run_id: str, markdown: str) -> dict[str, str]:
-    directory = project_root() / "reports" / run_id
+    directory = reports_root() / run_id
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "analysis.md"
     path.write_text(markdown, encoding="utf-8")

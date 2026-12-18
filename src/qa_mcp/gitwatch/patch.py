@@ -12,7 +12,7 @@ import jsonpatch
 import yaml
 
 from qa_mcp.config.validate import validate_service_map_text
-from qa_mcp.paths import project_root
+from qa_mcp.paths import project_root, reports_root
 
 Pending = dict[str, Any]
 
@@ -110,7 +110,7 @@ def _map_path(map_path: str) -> Path:
 
 
 def _pending_dir() -> Path:
-    directory = project_root() / "reports" / "map-patches"
+    directory = reports_root() / "map-patches"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
 
