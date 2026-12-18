@@ -23,15 +23,42 @@ async def run_security_checks(service: str, env: str, event_id: int = 42) -> dic
     from qa_mcp.policy import Action, require
 
     require(environment, Action.SECURITY)
-    config = environment.security
-    if config is None:
-        return {
-            "ok": False,
-            "status": "not_configured",
-            "detail": "security checks are not configured",
-            "failures": [],
-        }
     base = environment.base_urls[service].rstrip("/")
+    import asyncio
+
+    from qa_mcp.spec.openapi import ensure_loaded
+
+    config = environment.security
+    skipped: list[str] = []
+    mode = "configured"
+    try:
+        await asyncio.to_thread(ensure_loaded, service, base)
+    except ValueError as exc:
+        if config is None:
+            return {
+                "ok": False,
+                "status": "not_configured",
+                "detail": "no `security` section, and no OpenAPI to derive one from: "
+                + str(exc)[:300],
+                "failures": [],
+            }
+        skipped.append(f"missing_auth: {str(exc)[:200]}")
+    if config is None:
+        # No credentials needed for missing/invalid-auth and verbose-error checks: derive the
+        # auth header from the OpenAPI security schemes and skip the user-based checks.
+        from qa_mcp.discovery.auth import discover_auth
+
+        derived = discover_auth(service)
+        suggestion = derived.get("suggested_security") or {}
+        config = SecurityConfig(
+            users={},
+            auth_header=str(suggestion.get("auth_header") or "Authorization: Bearer {token}"),
+        )
+        skipped = [
+            "idor: needs `security.users` (two test accounts)",
+            "mass_assignment: needs `security.users`",
+        ]
+        mode = "derived from OpenAPI (no `security` section)"
     resolver = SecretResolver()
     findings: list[dict[str, str]] = []
     texts: list[str] = []
@@ -51,7 +78,7 @@ async def run_security_checks(service: str, env: str, event_id: int = 42) -> dic
                 "detail": "a response body contains a stack trace or SQL",
             }
         )
-    return {"ok": not findings, "failures": findings}
+    return {"ok": not findings, "failures": findings, "mode": mode, "skipped": skipped}
 
 
 async def _token(
@@ -92,8 +119,10 @@ async def _missing_auth(
         return []
     texts: list[str] = []
     garbage = _header(config.auth_header, "not-a-token")
+    from qa_mcp.discovery.auth import effective_security
+
     for endpoint in loaded.endpoints:
-        if not endpoint.security:
+        if not effective_security(loaded, endpoint):
             continue
         if environment.is_production and endpoint.method != "GET":
             continue

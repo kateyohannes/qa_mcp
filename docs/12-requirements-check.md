@@ -49,6 +49,9 @@ Legend: ✅ built and unit-verified · 🧪 built, integration test written but 
 | Dead-lettering on any broker | ✅ Kafka topics, NATS subjects, RabbitMQ exchange/routing key |
 | Custom correlation ids (`X-Correlation-Id`, message headers, columns) | ✅ `Environment.correlation`; untraced matches are flagged |
 | **Synchronous HTTP calls to other services** (service A → service B over REST) | ❌ only visible through their side effects. Needs trace-based hops (OpenTelemetry) |
+| Stores without a watcher (ClickHouse, Elasticsearch, S3/MinIO, any REST/SQL) | ✅ `expect.probe` (polled HTTP or read-only SQL) |
+| Several databases on one Postgres server | ✅ `database:` on db checks and journey writes |
+| Non-HTTP entry points (WebSocket, SSE, raw TCP such as USSD gateways) | ✅ `protocol: ws\|sse\|tcp` steps |
 | Status transitions / eventual API state (`created → paid`) | ❌ (planned, see 11-improvements #6) |
 | "Must not happen" checks on error paths | ❌ (planned, see #5) |
 

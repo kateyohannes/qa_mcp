@@ -63,6 +63,7 @@ class Engine:
             triggered_by=triggered_by,
             git_sha=_git_sha(),
         )
+        execution = await _prepare_execution(warnings)
         queue = queue_for(run_id)
         for index, path in enumerate(paths):
             await queue.put(Job(run_id=run_id, scenario_path=str(path), index=index))
@@ -78,6 +79,7 @@ class Engine:
             "run_id": run_id,
             "scenarios": len(paths),
             "queue": queue_mode(),
+            "execution": execution,
             "warnings": warnings,
         }
 
@@ -584,9 +586,28 @@ class Engine:
 
 
 def _external_workers() -> bool:
+    """Jobs run in other processes: `external` workers, or ones this server `spawn`ed."""
     from qa_mcp.engine.queue import queue_mode
 
-    return os.environ.get("QA_MCP_EXECUTION", "embedded") == "external" and queue_mode() != "memory"
+    mode = os.environ.get("QA_MCP_EXECUTION", "embedded")
+    return mode in {"external", "spawn"} and queue_mode() != "memory"
+
+
+async def _prepare_execution(warnings: list[str]) -> str:
+    """Where jobs will run: `in-process`, `external workers`, or `spawned workers (n)`."""
+    from qa_mcp.engine.queue import queue_mode
+
+    mode = os.environ.get("QA_MCP_EXECUTION", "embedded")
+    if mode == "spawn":
+        if queue_mode() == "memory":
+            warnings.append("QA_MCP_EXECUTION=spawn needs Redis; running in-process instead")
+            return "in-process"
+        from qa_mcp.engine.spawn import POOL, spawn_settings
+
+        count, concurrency = spawn_settings()
+        await POOL.ensure(count, concurrency)
+        return f"spawned workers ({POOL.alive()})"
+    return "external workers" if _external_workers() else "in-process"
 
 
 def _first_error(steps: object) -> str | None:

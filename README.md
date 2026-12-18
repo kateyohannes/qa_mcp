@@ -5,7 +5,7 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status (2026-12-17 end-to-end fix, uncommitted on top of `5cc909b`): all audit blockers fixed in code, including B6 CDC end to end. Phase 9 dynamic journeys implemented (`journey: auto`). Unit-verified (214 passed). The new integration tests still need a run on the test bed. Not v1.0.** Human tasks: run `pytest -m integration` (with `--profile cdc`), deny rules for `qa-mcp-cli approve`/`pending`, real-flow eval, 24h soak, three Jenkins nights, tags.
+> **Status (2026-12-18, branch `e2e-journeys`): journeys (Kafka/NATS/RabbitMQ), Debezium CDC, HTTP/WS/SSE/TCP steps, SQL/HTTP probes, configurable correlation, spawned workers, journey discovery and default dead-letter checks are implemented. 304 unit tests pass; the integration suite has not been run on the test bed yet, so CDC and journeys are implemented, not proven live. The server speaks MCP over stdio only (run it next to the AI client). Not v1.0.** Human tasks: `pytest -m integration` with `--profile cdc`, real-flow eval, 24h soak, three Jenkins nights, tags.
 > Details: [docs/AUDIT.md](docs/AUDIT.md). Setup: [docs/START-HERE.md](docs/START-HERE.md).
 
 Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
@@ -27,6 +27,8 @@ claude mcp add qa-mcp \
   (up to 900s per call) and return the summary when the run finishes. If `finished` is false, Claude calls
   `wait_for_run` again. If your Claude Code cuts long tool calls short, lower `timeout_seconds` or raise its MCP
   tool timeout (`MCP_TOOL_TIMEOUT`, in ms, when starting `claude`).
+- **Isolation:** set `QA_MCP_EXECUTION=spawn` (with Redis) and the server starts its own `qa-worker`
+  processes, so long suites don't run inside the MCP process.
 - **Correlation:** if your services propagate their own id (e.g. `X-Correlation-Id`) instead of `traceparent`, set
   `correlation:` in the environment (request header, message headers, payload fields, DB columns).
 - **Required:** keep the deny rules in [`.claude/settings.json`](.claude/settings.json) (or copy them to
@@ -70,6 +72,7 @@ The work is split into three phases, and the AI is **not** in the execution loop
 | 10 | [Journey testing](docs/10-journey-testing.md) | Multi-hop flow checks: current support, gaps, proposed dynamic journeys |
 | 11 | [Improvements](docs/11-improvements.md) | Prioritized next steps after the end-to-end fix |
 | 12 | [Requirements check](docs/12-requirements-check.md) | Original requirements vs. what is built, verified, or missing |
+| 13 | [Advanced QA roadmap](docs/13-advanced-qa-roadmap.md) | Prioritized suggestions: tracing, test effectiveness, coverage, impact selection, messaging correctness, and more |
 | — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
 | — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
 | — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |

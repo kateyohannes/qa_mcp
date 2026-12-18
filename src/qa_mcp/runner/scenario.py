@@ -128,19 +128,65 @@ async def _one(
     if spec is None and len(SPECS) == 1 and len(environment.base_urls) == 1:
         spec = next(iter(SPECS.values()))
     capture: dict[str, object] = {}
+    seen_codes: set[str] | None = None
+    if step.capture_code is not None:
+        from qa_mcp.runner import codes
+
+        try:
+            seen_codes = await codes.before(
+                step.capture_code, environment, resolver, context, secret
+            )
+        except Exception as exc:
+            return StepResult(
+                name=step.name,
+                ok=False,
+                failures=[Failure(kind="error", detail=f"capture_code: {exc}")],
+                request=RedactedRequest(method="", url=""),
+            )
     started = time.monotonic()
-    result = await execute_step(
-        step,
-        base_url=base_url,
-        context=context,
-        client=http,
-        spec=spec,
-        secret=secret,
-        capture=capture,
-        correlation=environment.correlation,
-    )
+    if step.protocol != "http":
+        from qa_mcp.runner.stream import execute_stream_step
+
+        result = await execute_stream_step(
+            step,
+            base_url=base_url,
+            context=context,
+            secret=secret,
+            capture=capture,
+            correlation=environment.correlation,
+        )
+    else:
+        result = await execute_step(
+            step,
+            base_url=base_url,
+            context=context,
+            client=http,
+            spec=spec,
+            secret=secret,
+            capture=capture,
+            correlation=environment.correlation,
+        )
     if armed is not None:
         await collect_side_effects(armed, step, result, environment, context, secret)
+    if step.capture_code is not None and seen_codes is not None and result.ok:
+        from qa_mcp.runner import codes
+
+        code = await codes.after(
+            step.capture_code, environment, resolver, context, secret, seen_codes
+        )
+        if code is None:
+            result.failures.append(
+                Failure(
+                    kind="error",
+                    detail=f"capture_code: no new code in {step.capture_code.connection} "
+                    f"within {step.capture_code.within}",
+                )
+            )
+            result.ok = False
+    if step.expect.probe and not [f for f in result.failures if f.kind in {"status", "error"}]:
+        from qa_mcp.runner.probe import run_probes
+
+        await run_probes(step.expect.probe, environment, resolver, context, secret, result)
     if journey is not None:
         from qa_mcp.journey.run import finish
 

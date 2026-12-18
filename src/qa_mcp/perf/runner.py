@@ -13,7 +13,7 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient
 
 from qa_mcp.config.load import load_scenario
-from qa_mcp.config.models import Environment, Scenario
+from qa_mcp.config.models import Environment, Scenario, ServiceMap
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import _find
 from qa_mcp.paths import project_root, resolve_allowed, run_dir
@@ -356,12 +356,65 @@ async def _sanity(load: LoadTest, environment: Environment) -> dict[str, Any]:
         # Past the load range, so the sample is not buying a seat the ramp sold.
         after = int(load.data.event_ids.range[1]) + 1
         ids = list(range(after, after + load.sanity))
+    if load.sanity_journey:
+        scenario = with_journeys(scenario, _map_or_none(environment))
     ok = True
     ran = 0
+    results = []
     for event_id in ids[: load.sanity]:
         copy = scenario.model_copy(deep=True)
         copy.vars = {**copy.vars, "event_id": event_id}
         result = await execute_scenario(copy, environment, SecretResolver())
+        results.append(result)
         ran += 1
         ok = ok and result.ok
-    return {"ok": ok, "ran": ran}
+    return {"ok": ok, "ran": ran, "journeys": journey_stats(results)}
+
+
+def _map_or_none(environment: Environment) -> ServiceMap | None:
+    from qa_mcp.journey.run import load_map
+
+    try:
+        return load_map(environment.service_map)
+    except Exception:
+        return None
+
+
+def with_journeys(scenario: Scenario, service_map: ServiceMap | None) -> Scenario:
+    """Turn on `journey: auto` for steps whose route is on the map (leave others alone)."""
+    if service_map is None:
+        return scenario
+    from qa_mcp.journey.planner import match_route
+
+    copy = scenario.model_copy(deep=True)
+    for step in copy.steps:
+        if step.journey != "off" or not step.service or step.protocol != "http":
+            continue
+        entry = service_map.services.get(step.service)
+        if entry is not None and match_route(list(entry.routes), step.call):
+            step.journey = "auto"
+    return copy
+
+
+def journey_stats(results: list[Any]) -> dict[str, dict[str, Any]]:
+    """Per hop label: status counts and p95 hop latency across the post-load sample."""
+    stats: dict[str, dict[str, Any]] = {}
+    latencies: dict[str, list[float]] = {}
+    for result in results:
+        for step in result.steps:
+            for hop in step.journey:
+                label = str(hop.get("label"))
+                entry = stats.setdefault(label, {"passed": 0, "failed": 0})
+                status = str(hop.get("status"))
+                bucket = "passed" if status in {"passed", "not_applicable"} else "failed"
+                entry[bucket] += 1
+                if status not in {"passed", "not_applicable"}:
+                    entry.setdefault("statuses", {})
+                    entry["statuses"][status] = entry["statuses"].get(status, 0) + 1
+                latency = hop.get("hop_latency_ms")
+                if isinstance(latency, (int, float)):
+                    latencies.setdefault(label, []).append(float(latency))
+    for label, values in latencies.items():
+        ordered = sorted(values)
+        stats[label]["p95_hop_ms"] = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+    return stats

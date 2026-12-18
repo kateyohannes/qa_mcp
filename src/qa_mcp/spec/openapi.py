@@ -37,6 +37,8 @@ class Endpoint(BaseModel):
     request_schema: dict[str, Any] | None = None
     responses: dict[str, dict[str, Any]] = Field(default_factory=dict)
     security: list[str] = Field(default_factory=list)
+    # True when the operation sets `security` itself (`security: []` means public).
+    security_explicit: bool = False
     path_regex: str
 
 
@@ -49,6 +51,10 @@ class LoadedSpec(BaseModel):
     endpoints: list[Endpoint]
     warnings: list[str] = Field(default_factory=list)
     validators: dict[tuple[str, str, str], Validator] = Field(default_factory=dict)
+    # components.securitySchemes (OAS 3) or securityDefinitions (Swagger 2), and the
+    # document-level default `security` requirement names.
+    security_schemes: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    default_security: list[str] = Field(default_factory=list)
 
     def find(self, method: str, path: str) -> Endpoint | None:
         concrete = path.split("?", 1)[0]
@@ -108,6 +114,8 @@ def load_openapi(service: str, source: str) -> dict[str, Any]:
         endpoints=endpoints,
         warnings=warnings,
         validators=validators,
+        security_schemes=_schemes(document),
+        default_security=_requirement_names(document.get("security")),
     )
     SPECS[service] = loaded
     return {"endpoints": len(endpoints), "warnings": warnings}
@@ -236,6 +244,7 @@ def _index(
                     if isinstance(req, dict)
                     for name in req
                 ],
+                security_explicit="security" in operation,
                 path_regex=compile_path(str(path)),
             )
             endpoints.append(endpoint)
@@ -320,3 +329,48 @@ def _compile(version: str, schema: dict[str, Any], warnings: list[str]) -> Valid
         return [f"{err.json_path}: {err.message}" for err in validator.iter_errors(instance)]
 
     return check_draft
+
+
+def _schemes(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    components = document.get("components")
+    found = components.get("securitySchemes") if isinstance(components, dict) else None
+    if not isinstance(found, dict):
+        found = document.get("securityDefinitions")
+    if not isinstance(found, dict):
+        return {}
+    return {str(name): dict(item) for name, item in found.items() if isinstance(item, dict)}
+
+
+def _requirement_names(requirements: object) -> list[str]:
+    names: list[str] = []
+    if isinstance(requirements, list):
+        for item in requirements:
+            if isinstance(item, dict):
+                names.extend(str(name) for name in item)
+    return names
+
+
+SPEC_PATHS = ("/openapi.json", "/v3/api-docs", "/swagger.json", "/openapi.yaml", "/api-docs")
+
+
+def ensure_loaded(service: str, base_url: str) -> LoadedSpec:
+    """The service's OpenAPI: already loaded, or fetched from its base URL at the usual paths
+    (FastAPI, springdoc, swagger). The base URL is a configured one, so it passes the
+    spec-source allowlist."""
+    loaded = SPECS.get(service)
+    if loaded is not None:
+        return loaded
+    tried: list[str] = []
+    for path in SPEC_PATHS:
+        source = base_url.rstrip("/") + path
+        try:
+            load_openapi(service, source)
+        except Exception as exc:
+            tried.append(f"{path}: {str(exc)[:80]}")
+            continue
+        found = SPECS.get(service)
+        if found is not None and found.endpoints:
+            return found
+        SPECS.pop(service, None)
+        tried.append(f"{path}: no endpoints")
+    raise ValueError(f"no OpenAPI found for {service} at {base_url} ({'; '.join(tried)})")

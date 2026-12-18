@@ -47,6 +47,18 @@
           "title": "Source",
           "type": "string"
         },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
         "table": {
           "title": "Table",
           "type": "string"
@@ -182,9 +194,52 @@
           },
           "title": "Logs",
           "type": "array"
+        },
+        "probe": {
+          "items": {
+            "$ref": "#/$defs/ProbeExpect"
+          },
+          "title": "Probe",
+          "type": "array"
         }
       },
       "title": "Expect",
+      "type": "object"
+    },
+    "HttpProbe": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "default": "GET",
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "HttpProbe",
       "type": "object"
     },
     "KafkaExpect": {
@@ -336,6 +391,88 @@
       "title": "NatsExpect",
       "type": "object"
     },
+    "ProbeExpect": {
+      "additionalProperties": false,
+      "description": "Poll a store that has no watcher until it shows the expected state.\n\n`http`: request against an `http` connection (Elasticsearch, ClickHouse HTTP, S3/MinIO,\nany REST API); `expect` maps JSONPath \u2192 value, `status` checks the status code.\n`sql`: a read-only SELECT on a postgres/mysql/oracle connection with named `params`\n(rendered from scenario vars; placeholders `%(name)s` for postgres/mysql, `:name` for\noracle); `expect` maps column \u2192 value on the first row, `rows` checks the row count.\nTemplates go in params, never in the SQL text. Headers for `http` connections come from\n`options.headers` (secret refs allowed: `{{secret:alias}}`).",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "connection": {
+          "title": "Connection",
+          "type": "string"
+        },
+        "http": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpProbe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sql": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sql"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "expect": {
+          "additionalProperties": true,
+          "title": "Expect",
+          "type": "object"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rows"
+        },
+        "within": {
+          "default": "10s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "connection"
+      ],
+      "title": "ProbeExpect",
+      "type": "object"
+    },
     "RabbitExpect": {
       "additionalProperties": false,
       "description": "`ack`: the queue's ack counter rose (queue-level, not message-specific).\n`publish`: a message with this routing key reached `exchange` (read through a tap queue,\nso the body, headers and correlation id can be matched).",
@@ -404,6 +541,35 @@
         }
       },
       "title": "RabbitExpect",
+      "type": "object"
+    },
+    "ReceiveSpec": {
+      "additionalProperties": false,
+      "description": "What a WebSocket / SSE / TCP step must receive: at least `count` messages matching\n`match` (JSONPath \u2192 value) within `within`. TCP messages are split on `delimiter`.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "within": {
+          "default": "5s",
+          "title": "Within",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "delimiter": {
+          "default": "\n",
+          "title": "Delimiter",
+          "type": "string"
+        }
+      },
+      "title": "ReceiveSpec",
       "type": "object"
     },
     "RedisExpect": {
@@ -533,6 +699,33 @@
         },
         "expect": {
           "$ref": "#/$defs/Expect"
+        },
+        "protocol": {
+          "default": "http",
+          "enum": [
+            "http",
+            "ws",
+            "sse",
+            "tcp"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "send": {
+          "items": {},
+          "title": "Send",
+          "type": "array"
+        },
+        "receive": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReceiveSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "journey": {
           "default": "off",

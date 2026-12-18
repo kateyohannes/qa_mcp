@@ -34,6 +34,7 @@ TOOL_ACTIONS: dict[str, Action | None] = {
     "run_schemathesis": Action.FUZZ,
     "inject_failure": Action.CHAOS,
     "run_security_checks": Action.SECURITY,
+    "discover_auth": Action.READ_REQUESTS,
 }
 
 
@@ -65,4 +66,6 @@ def scenario_action(scenario: Scenario) -> Action:
 
 
 def _method(step: Step) -> str:
+    if step.protocol in {"ws", "tcp"} and step.send:
+        return "SEND"  # sending on a socket may change state: treat as a write
     return step.call.split(" ", 1)[0].upper()

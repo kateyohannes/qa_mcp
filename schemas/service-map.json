@@ -327,6 +327,18 @@
           "title": "Source",
           "type": "string"
         },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
         "table": {
           "title": "Table",
           "type": "string"

@@ -74,3 +74,7 @@ async def _run(concurrency: int) -> None:
 
 
 __all__ = ["serve", "main", "Handler"]
+
+
+if __name__ == "__main__":
+    main()

@@ -44,6 +44,7 @@ dependencies = [
     "structlog",
     "typer>=0.29.4",
     "uvloop>=0.24.0",
+    "websockets>=13",
 ]
 
 [project.scripts]
@@ -78,7 +79,7 @@ files = ["src", "scripts"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb", "schemathesis", "schemathesis.*", "nats", "nats.*", "pymysql", "pymysqlreplication", "pymysqlreplication.*"]
+module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb", "schemathesis", "schemathesis.*", "nats", "nats.*", "pymysql", "pymysql.*", "pymysqlreplication", "pymysqlreplication.*"]
 ignore_missing_imports = true
 
 [dependency-groups]

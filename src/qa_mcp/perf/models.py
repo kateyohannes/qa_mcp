@@ -41,4 +41,7 @@ class LoadTest(_Strict):
     thresholds: dict[str, list[str]] = Field(default_factory=dict)
     data: DataBlock = Field(default_factory=DataBlock)
     sanity: int = 0
+    # Run the post-load sample with `journey: auto` on every step whose route is on the
+    # service map, so a green load test can't hide a broken event chain.
+    sanity_journey: bool = True
     tolerance: float = 0.15

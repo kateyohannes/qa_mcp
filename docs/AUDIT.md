@@ -275,3 +275,41 @@ Source: a user-supplied review of qa-mcp's own gaps. Each claim was checked agai
 New dependency: `aio-pika` (lock adds aio-pika 10.2.7, aiormq 7.2.6, pamqp 6.0.0; nothing else changed).
 Verification: **252 unit tests passed** (new: `test_entrypoint`, `test_correlation`, `test_brokers`,
 `test_redis_assertions`, journey cap/`$.row`), ruff and mypy clean, 53 integration tests collect (not run).
+
+---
+
+## 2026-12-17: external gap list, batch B fixed (uncommitted, on `e2e-journeys` after `643fd87`)
+
+| # | Gap | Change | Test |
+|---|---|---|---|
+| 2 | HTTP-only steps | `Step.protocol: http\|ws\|sse\|tcp`, `send`, `receive {count, within, match, delimiter}`. The first matching message feeds `extract` and journeys. Sending on ws/tcp counts as a write for the production policy | `test_stream_steps.py` (real local WS/SSE/TCP servers) |
+| 6 | stores with no watcher | `expect.probe`: polled `http` (new `http` connection kind, headers with secret refs) or read-only `sql` (postgres/mysql/oracle, named params, SELECT/WITH only) with JSONPath/column checks, `status`, `rows`, `within` | `test_probe_multidb.py` |
+| 7 | one Postgres database per connection | `database:` on `expect.db` and journey writes. One watcher per (connection, database), sourced `conn/db` | `test_probe_multidb.py` |
+| 10 | no auth discovery | tool `discover_auth(service, env?)`: schemes, secured/public endpoints, login route, a draft `security:` section (secret refs only), optional live enforcement probe. **Bug fixed along the way:** operations inheriting document-level `security` were treated as public, so `run_security_checks` skipped them | `test_discovery_b.py` |
+| 11 | load tests skip the async path | `LoadTest.sanity_journey` (default on): the post-load sample runs `journey: auto` on mapped routes. `sanity.journeys` reports per-hop pass/fail and p95 hop latency | `test_load_b.py` |
+| 12 | discovery doesn't propose routes/on_consume | tool `propose_journeys(service, repo?)`: drafts from OpenAPI mutating routes, response id keys, declared tables, AsyncAPI roles and producer/listener code. Returns a JSON Patch for `propose_map_patch` (human approval) | `test_discovery_b.py` |
+| 16 | runs inside the MCP process | `QA_MCP_EXECUTION=spawn`: the server starts `QA_MCP_SPAWN_WORKERS` `qa-worker` processes (logs in `reports/workers/`), stopped on exit. Without Redis it falls back to in-process with a warning. `start_run` reports `execution` | `test_spawn.py` |
+| 17 | co-moving step flagged as a regression | latency regressions are attributed: the largest rise is primary, and others under 50% of it are `knock_on_of` and not flagged. Error-rate regressions are always flagged | `test_load_b.py` |
+
+Not planned (reasons in the batch A table): #14 browser/mobile, #15 (intentional), OTP from mail/SMS, native
+Cassandra/Scylla drivers. Still needs the test bed: live proof for CDC, journeys, spawned workers.
+
+New dependency: `websockets` 17.4 (lock additions only). Verification: **287 unit tests passed**, ruff/mypy clean
+(91 files), 53 integration tests collect, and an MCP stdio session lists 45 tools.
+
+---
+
+## 2026-12-18: follow-up review of six remaining limits (uncommitted, on `e2e-journeys`)
+
+All six statements were accurate for the code at the time. Changes:
+
+| # | Statement | Verdict | Change |
+|---|---|---|---|
+| 1 | NATS/RabbitMQ dead letters opt-in | **gap, closed** | NATS: JetStream `MAX_DELIVERIES` / `MSG_TERMINATED` advisories are watched for every armed durable and fail the consume hop (and a `consumed_by` expectation) for that sequence. RabbitMQ: the queue's dead-letter exchange/routing key is read from its arguments or effective policy (management API) and tapped by default. An explicit `dlq` still wins |
+| 2 | untraced events can pass on `match` alone / with nothing | **gap, closed** | `_narrow` accepts untraced events only when the expectation has `match` fields (Redis keys count as specific). Rejections are tagged `correlation: untraced-rejected`. Strict mode unchanged. `test_e2e_gaps` was changed on purpose |
+| 3 | fuzz needs a loaded spec; security needs a section; no OTP | **gap, closed** | `ensure_loaded` fetches the OpenAPI from the base URL (`/openapi.json`, `/v3/api-docs`, `/swagger.json`, `/openapi.yaml`, `/api-docs`). Security checks without a section run missing/invalid-auth and verbose-error checks with an auth header derived from the spec (IDOR and mass assignment are listed as skipped). `capture_code` reads a new one-time code from a **test** mail/SMS catcher (`http` connection, refused on production). Real inboxes are still out of scope |
+| 4 | no browser/mobile; multi-service flows are YAML | by design | unchanged: qa-mcp tests APIs and their dependencies. Pair it with a browser MCP (e.g. Playwright) in the same Claude Code session for UI flows |
+| 5 | production restricted; three actions need a person | by design (safety) | unchanged |
+| 6 | fixed 300s cap, depth ≤ 20 | **gap, closed** | `journey_cap: auto` (new default) = slowest chain of hop `within`s + 30s (min 60s), bounded by `QA_MCP_JOURNEY_MAX_CAP`. Depth limit 50. Hops after a `still_running` hop are reported as skipped because of it |
+
+Verification: **304 unit tests passed** (new `tests/unit/test_gaps_round3.py`), ruff/mypy clean, 53 integration tests collect.

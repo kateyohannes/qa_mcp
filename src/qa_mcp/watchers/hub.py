@@ -37,23 +37,31 @@ class Hub:
         self._open = asyncio.Lock()
 
     async def open_postgres(
-        self, name: str, environment: Environment, resolver: SecretResolver
+        self,
+        name: str,
+        environment: Environment,
+        resolver: SecretResolver,
+        database: str | None = None,
     ) -> PostgresWatcher:
         async with self._open:
-            return await self._open_postgres(name, environment, resolver)
+            return await self._open_postgres(name, environment, resolver, database)
 
     async def _open_postgres(
-        self, name: str, environment: Environment, resolver: SecretResolver
+        self,
+        name: str,
+        environment: Environment,
+        resolver: SecretResolver,
+        database: str | None = None,
     ) -> PostgresWatcher:
-        watcher = self.postgres.get(name)
+        key = source_name(name, database)
+        watcher = self.postgres.get(key)
         if watcher is None:
             connection = _connection(environment, name)
-            watcher = PostgresWatcher(
-                name,
-                reveal(connection.url, environment, resolver),
-                install_triggers=not connection.read_only,
-            )
-            self.postgres[name] = watcher
+            url = reveal(connection.url, environment, resolver)
+            if database:
+                url = with_database(url, database)
+            watcher = PostgresWatcher(key, url, install_triggers=not connection.read_only)
+            self.postgres[key] = watcher
         return watcher
 
     async def open_mongo(
@@ -225,6 +233,20 @@ def reveal(url: str, environment: Environment, resolver: SecretResolver) -> str:
     if password:
         REDACTOR.register(unquote(password))
     return rendered
+
+
+def source_name(name: str, database: str | None) -> str:
+    """Events from another database on the same server are sourced `<connection>/<database>`."""
+    return f"{name}/{database}" if database else name
+
+
+def with_database(url: str, database: str) -> str:
+    from urllib.parse import urlunsplit
+
+    if not re.fullmatch(r"[A-Za-z0-9_$-]{1,63}", database):
+        raise ValueError(f"invalid database name {database!r}")
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, "/" + database, parts.query, parts.fragment))
 
 
 def _connection(environment: Environment, name: str) -> Connection:

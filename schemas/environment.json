@@ -16,7 +16,8 @@
             "rabbit",
             "docker",
             "vault",
-            "cdc"
+            "cdc",
+            "http"
           ],
           "title": "Kind",
           "type": "string"

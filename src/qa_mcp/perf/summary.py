@@ -46,11 +46,21 @@ def parse_summary(payload: dict[str, Any]) -> dict[str, Any]:
     return {"steps": steps, "thresholds": thresholds}
 
 
+KNOCK_ON_RATIO = 0.5  # a co-moving step whose rise is under half the main rise
+
+
 def apply_baselines(
     steps: list[dict[str, Any]],
     baselines: dict[str, dict[str, float]],
     tolerance: float,
 ) -> list[dict[str, Any]]:
+    """Flag regressions against the baselines, then attribute latency regressions.
+
+    Steps of one k6 iteration share virtual users, so a slow step drags the others' p95 up a
+    little. When several steps regress on latency only, the one with the largest rise is the
+    primary; another whose rise is under KNOCK_ON_RATIO of it is reported as `knock_on_of`
+    that step and not flagged. Error-rate regressions are always flagged.
+    """
     found: list[dict[str, Any]] = []
     for step in steps:
         name = str(step.get("step") or "")
@@ -58,21 +68,31 @@ def apply_baselines(
         if baseline is None:
             found.append({**step, "flagged": False})
             continue
-        flagged = is_regression(
-            float(step.get("p95_ms") or 0),
-            float(step.get("error_rate") or 0),
-            baseline["p95_ms"],
-            baseline["error_rate"],
-            tolerance,
-        )
+        p95 = float(step.get("p95_ms") or 0)
+        errors = float(step.get("error_rate") or 0)
+        latency = is_regression(p95, 0.0, baseline["p95_ms"], 1.0, tolerance)
+        error = errors > baseline["error_rate"] + 0.005
         found.append(
             {
                 **step,
-                "flagged": flagged,
+                "flagged": latency or error,
+                "regression": "+".join(
+                    kind for kind, hit in (("latency", latency), ("errors", error)) if hit
+                ),
+                "rise_ms": round(p95 - baseline["p95_ms"], 3),
                 "baseline_p95_ms": baseline["p95_ms"],
                 "baseline_error_rate": baseline["error_rate"],
             }
         )
+    latency_only = [s for s in found if s.get("regression") == "latency"]
+    if len(latency_only) > 1:
+        primary = max(latency_only, key=lambda s: float(s["rise_ms"]))
+        for step in latency_only:
+            if step is primary:
+                continue
+            if float(step["rise_ms"]) < KNOCK_ON_RATIO * float(primary["rise_ms"]):
+                step["flagged"] = False
+                step["knock_on_of"] = primary["step"]
     return found
 
 

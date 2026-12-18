@@ -11,6 +11,8 @@ from jsonschema import Draft7Validator
 from jsonschema.exceptions import SchemaError
 
 CHANNEL_SCHEMAS: dict[str, dict[str, Any]] = {}
+# service -> {"publishes": [...], "consumes": [...]} from the last load_asyncapi call.
+ROLES: dict[str, dict[str, list[str]]] = {}
 
 
 def load_asyncapi(service: str, source: str) -> dict[str, Any]:
@@ -40,6 +42,7 @@ def load_asyncapi(service: str, source: str) -> dict[str, Any]:
         if schema is not None:
             CHANNEL_SCHEMAS[topic] = schema
         described.append({"topic": topic, "roles": roles, "has_schema": schema is not None})
+    ROLES[service] = {"publishes": publishes, "consumes": consumes}
     return {
         "service": service,
         "channels": described[:200],

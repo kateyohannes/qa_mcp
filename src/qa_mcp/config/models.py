@@ -28,6 +28,7 @@ class Connection(Strict):
         "docker",
         "vault",
         "cdc",
+        "http",
     ]
     # May contain secret refs: postgres://{{secret:db_user}}:{{secret:db_pass}}@host/db
     url: str
@@ -102,6 +103,8 @@ class Environment(Strict):
 
 class DbExpect(Strict):
     source: str
+    # Another database on the same Postgres server as `source` (one watcher per database).
+    database: str | None = None
     table: str
     op: Literal["INSERT", "UPDATE", "DELETE"]
     match: dict[str, object] = Field(default_factory=dict)
@@ -178,6 +181,44 @@ class NatsExpect(Strict):
     dlq: list[str] = Field(default_factory=list)
 
 
+class HttpProbe(Strict):
+    method: str = "GET"
+    path: str
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: object | None = None
+
+
+class ProbeExpect(Strict):
+    """Poll a store that has no watcher until it shows the expected state.
+
+    `http`: request against an `http` connection (Elasticsearch, ClickHouse HTTP, S3/MinIO,
+    any REST API); `expect` maps JSONPath → value, `status` checks the status code.
+    `sql`: a read-only SELECT on a postgres/mysql/oracle connection with named `params`
+    (rendered from scenario vars; placeholders `%(name)s` for postgres/mysql, `:name` for
+    oracle); `expect` maps column → value on the first row, `rows` checks the row count.
+    Templates go in params, never in the SQL text. Headers for `http` connections come from
+    `options.headers` (secret refs allowed: `{{secret:alias}}`).
+    """
+
+    name: str
+    connection: str
+    http: HttpProbe | None = None
+    sql: str | None = None
+    params: dict[str, object] = Field(default_factory=dict)
+    expect: dict[str, object] = Field(default_factory=dict)
+    status: int | None = None
+    rows: int | None = None
+    within: str = "10s"
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> "ProbeExpect":
+        if (self.http is None) == (self.sql is None):
+            raise ValueError("a probe needs exactly one of `http` or `sql`")
+        if self.sql is not None and not self.sql.lstrip().lower().startswith(("select", "with")):
+            raise ValueError("sql probes are read-only: start with SELECT or WITH")
+        return self
+
+
 class LogExpect(Strict):
     container: str
     no_match: str | None = None
@@ -195,6 +236,32 @@ class Expect(Strict):
     rabbit: list[RabbitExpect] = Field(default_factory=list)
     nats: list[NatsExpect] = Field(default_factory=list)
     logs: list[LogExpect] = Field(default_factory=list)
+    probe: list[ProbeExpect] = Field(default_factory=list)
+
+
+class ReceiveSpec(Strict):
+    """What a WebSocket / SSE / TCP step must receive: at least `count` messages matching
+    `match` (JSONPath → value) within `within`. TCP messages are split on `delimiter`."""
+
+    count: int = Field(default=1, ge=0)
+    within: str = "5s"
+    match: dict[str, object] = Field(default_factory=dict)
+    delimiter: str = "\n"
+
+
+class CaptureCode(Strict):
+    """Read a one-time code (OTP, magic-link token) that this step causes to be sent, from a
+    **test** mail or SMS catcher with an HTTP API (Mailpit, MailHog, an SMS sink) behind an
+    `http` connection. The first `regex` group found in the response that wasn't there before
+    the step becomes `{{ var }}` for later steps. Refused on production environments: this
+    reads a test sink, never a real inbox.
+    """
+
+    connection: str
+    path: str
+    regex: str = r"\b(\d{4,8})\b"
+    var: str = "code"
+    within: str = "30s"
 
 
 def _empty_expect() -> Expect:
@@ -209,17 +276,25 @@ class Step(Strict):
     body: object | None = None
     extract: dict[str, str] = Field(default_factory=dict)
     expect: Expect = Field(default_factory=_empty_expect)
+    # Transport. `ws` and `sse` use the service base URL (http→ws); `tcp` needs a
+    # `tcp://host:port` base URL. The call's path is used, and its method is ignored for ws/tcp.
+    protocol: Literal["http", "ws", "sse", "tcp"] = "http"
+    # Messages to send after connecting (ws/tcp). Dicts and lists are sent as JSON.
+    send: list[object] = Field(default_factory=list)
+    receive: ReceiveSpec | None = None
+    capture_code: CaptureCode | None = None
     # Phase 9: follow routes → writes/publishes → consumers → ... from the service map.
     journey: Literal["off", "auto"] = "off"
-    journey_depth: int = Field(default=5, ge=1, le=20)
+    journey_depth: int = Field(default=5, ge=1, le=50)
     # Service map to plan from (name or allowed path). Default: the environment's, else
     # examples/service-map.yaml.
     journey_map: str | None = None
     # Per-hop `within` overrides, keyed by hop label ("notification-svc consumes order.created").
     journey_overrides: dict[str, str] = Field(default_factory=dict)
-    # Overall time limit for the whole journey. Hops still waiting at the limit are reported
-    # as `still_running` (not `skipped`).
-    journey_cap: str = "300s"
+    # Overall time limit for the whole journey. `auto`: the slowest chain of hop `within`s
+    # in the plan plus 30s (at least 60s), bounded by QA_MCP_JOURNEY_MAX_CAP. Hops still
+    # waiting at the limit are `still_running`; hops after them never started (`skipped`).
+    journey_cap: str = "auto"
 
 
 class ChaosHook(Strict):
@@ -248,6 +323,7 @@ class WriteSpec(Strict):
     """
 
     source: str
+    database: str | None = None
     table: str
     op: Literal["INSERT", "UPDATE", "DELETE"] = "INSERT"
     key: dict[str, str] = Field(default_factory=dict)

@@ -14,6 +14,7 @@ from qa_mcp.journey.expr import MISSING, Missing, resolve, same
 from qa_mcp.journey.planner import Hop, Plan
 from qa_mcp.runner.side_effects import entity_is
 from qa_mcp.watchers.base import ChangeEvent
+from qa_mcp.watchers.hub import source_name
 from qa_mcp.watchers.kafka import is_consumed
 
 Status = Literal[
@@ -203,7 +204,7 @@ class JourneyEvaluator:
                 event
                 for event in events
                 if event.kind == "db"
-                and event.source == hop.write.source
+                and event.source == source_name(hop.write.source, hop.write.database)
                 and entity_is(event.entity, hop.write.table)
                 and event.op == hop.write.op
             ]
@@ -352,6 +353,15 @@ class JourneyEvaluator:
             ),
             message,
         )
+        from qa_mcp.watchers.nats import dead_lettered
+
+        reason = dead_lettered(events, str(stream), hop.consume.group, seq)
+        if reason is not None:
+            return _Outcome(
+                status="failed",
+                detail=f"dead-lettered by JetStream ({reason}) for {hop.consume.group}",
+                matched=[_identity(current)],
+            )
         by = (current.raw or {}).get("consumed_by")
         if isinstance(by, dict) and by.get(hop.consume.group) is True:
             return _Outcome(

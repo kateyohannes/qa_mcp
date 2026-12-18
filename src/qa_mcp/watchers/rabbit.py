@@ -54,6 +54,37 @@ class RabbitWatcher:
     async def close(self) -> None:
         return None
 
+    def dead_letter_target(self, queue: str) -> tuple[str, str | None] | None:
+        """(exchange, routing key or None) the queue dead-letters to, from its arguments or its
+        effective policy. None when it has no dead-letter exchange (or uses the default one,
+        which can't be tapped)."""
+        info = self._queue_info(queue)
+        raw_arguments = info.get("arguments")
+        arguments: dict[str, object] = raw_arguments if isinstance(raw_arguments, dict) else {}
+        raw_policy = info.get("effective_policy_definition")
+        policy: dict[str, object] = raw_policy if isinstance(raw_policy, dict) else {}
+        exchange = arguments.get("x-dead-letter-exchange", policy.get("dead-letter-exchange"))
+        key = arguments.get("x-dead-letter-routing-key", policy.get("dead-letter-routing-key"))
+        if not isinstance(exchange, str) or not exchange:
+            return None
+        return exchange, key if isinstance(key, str) and key else None
+
+    def _queue_info(self, queue: str) -> dict[str, object]:
+        if not self.url:
+            return {}
+        user, password, host, vhost = _amqp(self.url)
+        target = f"http://{host}:15672/api/queues/{vhost}/{queue}"
+        token = base64.b64encode(f"{user}:{password}".encode()).decode()
+        request = Request(target, headers={"Authorization": f"Basic {token}"})
+        try:
+            with urlopen(request, timeout=2) as response:
+                payload = json.loads(response.read().decode())
+        except HTTPError as exc:
+            if exc.code == 404:
+                return {}
+            raise
+        return payload if isinstance(payload, dict) else {}
+
     def _ack(self, queue: str) -> int:
         if not self.url:
             return 0

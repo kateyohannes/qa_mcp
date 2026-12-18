@@ -14,6 +14,21 @@ def jetstream_consumed(ack_floor: int, seq: int) -> bool:
     return ack_floor >= seq
 
 
+def dead_letter_entity(stream: str, durable: str) -> str:
+    return f"$dead/{stream}/{durable}"
+
+
+def dead_lettered(events: list[ChangeEvent], stream: str, durable: str, seq: int) -> str | None:
+    """The JetStream advisory reason when this consumer gave up on `seq`, else None."""
+    entity = dead_letter_entity(stream, durable)
+    for event in events:
+        after = event.after or {}
+        if event.kind == "nats" and event.op == "dead" and event.entity == entity:
+            if after.get("stream_seq") == seq:
+                return str(after.get("reason"))
+    return None
+
+
 def mark_consumed(
     event: ChangeEvent,
     ack_floor: int,
@@ -79,6 +94,7 @@ class NatsWatcher:
         for pair in consumers or []:
             if pair not in self._consumers:
                 self._consumers.append(pair)
+                await self._watch_dead_letters(*pair)
         return Cursor(
             watcher=self.name,
             position={"seq": self.ring.seq, "entities": entities, "streams": named},
@@ -141,6 +157,47 @@ class NatsWatcher:
                 if raw.get("stream") != stream or not isinstance(seq, int):
                     continue
                 mark_consumed(event, floor, seq, pending, durable)
+
+    async def _watch_dead_letters(self, stream: str, durable: str) -> None:
+        """JetStream's own dead-letter signals for this consumer: max deliveries reached, or
+        the message was terminated (AckTerm). Recorded as entity `$dead/<stream>/<durable>`."""
+        client = self._client
+        if client is None:
+            return
+        for kind, reason in (
+            ("MAX_DELIVERIES", "max_deliveries"),
+            ("MSG_TERMINATED", "terminated"),
+        ):
+            subject = f"$JS.EVENT.ADVISORY.CONSUMER.{kind}.{stream}.{durable}"
+            if subject in self._subjects:
+                continue
+            await client.subscribe(subject, cb=self._advisory(stream, durable, reason))
+            self._subjects.add(subject)
+
+    def _advisory(self, stream: str, durable: str, reason: str) -> Any:
+        async def handle(msg: Any) -> None:
+            self.accept_advisory(stream, durable, reason, bytes(msg.data))
+
+        return handle
+
+    def accept_advisory(self, stream: str, durable: str, reason: str, data: bytes) -> ChangeEvent:
+        import json
+
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            payload = {}
+        seq = payload.get("stream_seq") if isinstance(payload, dict) else None
+        return self.ring.append(
+            ChangeEvent(
+                source=self.name,
+                kind="nats",
+                entity=dead_letter_entity(stream, durable),
+                op="dead",
+                after={"stream_seq": seq, "reason": reason},
+                ts=datetime.now(UTC),
+            )
+        )
 
     async def close(self) -> None:
         client = self._client

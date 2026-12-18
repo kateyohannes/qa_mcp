@@ -17,6 +17,7 @@ class Failure(BaseModel):
         "fuzz",
         "contract",
         "security",
+        "stream",
     ]
     detail: str
 

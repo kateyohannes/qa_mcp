@@ -126,13 +126,19 @@ def test_dlq_matches_by_payload_not_by_hardcoded_order_id() -> None:
     assert reports["kafka pay.requested dlq"] is False
 
 
-def test_strict_correlation_ignores_untraced_rows() -> None:
-    step = _step({"db": [{"source": "pg_main", "table": "orders", "op": "INSERT"}]})
+def test_untraced_rows_need_match_fields_and_strict_rejects_them() -> None:
+    # Changed on purpose (external gap #2): an untraced row used to pass with no `match`,
+    # so any concurrent test's row could satisfy the expectation.
+    bare = _step({"db": [{"source": "pg_main", "table": "orders", "op": "INSERT"}]})
+    keyed = _step(
+        {"db": [{"source": "pg_main", "table": "orders", "op": "INSERT", "match": {"id": 1}}]}
+    )
     untraced = _event(source="pg_main", entity="orders", after={"id": 1})
-    loose = evaluate(step, [untraced], "t1", {}, lambda a: a, {})
-    strict = evaluate(step, [untraced], "t1", {}, lambda a: a, {}, strict=True)
-    assert loose[0].met is True
-    assert strict[0].met is False
+    rejected = evaluate(bare, [untraced], "t1", {}, lambda a: a, {})[0]
+    assert rejected.met is False and rejected.correlation == "untraced-rejected"
+    accepted = evaluate(keyed, [untraced], "t1", {}, lambda a: a, {})[0]
+    assert accepted.met is True and accepted.correlation == "untraced"
+    assert evaluate(keyed, [untraced], "t1", {}, lambda a: a, {}, strict=True)[0].met is False
 
 
 def test_other_steps_traced_rows_never_match() -> None:

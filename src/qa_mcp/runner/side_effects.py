@@ -24,7 +24,7 @@ from qa_mcp.runner.models import EffectReport, Failure, StepResult
 from qa_mcp.runner.step import _render_value
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.base import ChangeEvent, Cursor
-from qa_mcp.watchers.hub import Hub, get_hub
+from qa_mcp.watchers.hub import Hub, get_hub, source_name
 from qa_mcp.watchers.kafka import KafkaWatcher, is_consumed
 from qa_mcp.watchers.redis import ops_match
 
@@ -69,7 +69,11 @@ async def arm_side_effects(
             elif kind == "cdc":
                 opened = await hub.open_cdc(expect.source, environment, resolver)
             else:
-                opened = await hub.open_postgres(expect.source, environment, resolver)
+                opened = await hub.open_postgres(
+                    expect.source, environment, resolver, expect.database
+                )
+            if expect.database and kind != "postgres":
+                raise ValueError(f"{expect.source}: `database` applies to postgres connections")
             cursors.append((opened, await opened.arm([expect.table])))
         if step.expect.kafka:
             kafka = await hub.open_kafka(environment, resolver)
@@ -335,16 +339,16 @@ def _db(
     secret: Callable[[str], str],
     strict: bool = False,
 ) -> EffectReport:
-    label = f"{expect.source} {expect.table} {expect.op}"
+    label = f"{source_name(expect.source, expect.database)} {expect.table} {expect.op}"
     pool = [
         event
         for event in events
         if event.kind == "db"
-        and event.source == expect.source
+        and event.source == source_name(expect.source, expect.database)
         and entity_is(event.entity, expect.table)
         and event.op == expect.op
     ]
-    narrowed = _narrow(pool, trace_id, strict)
+    narrowed = _narrow(pool, trace_id, strict, correlated=bool(expect.match))
     rendered = _render_value(expect.match, context, secret)
     matched = [
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
@@ -366,7 +370,7 @@ def _kafka(
     if expect.consumed_by:
         label += f" consumed_by {expect.consumed_by}"
     pool = [event for event in events if event.kind == "kafka" and event.entity == expect.topic]
-    narrowed = _narrow(pool, trace_id, strict)
+    narrowed = _narrow(pool, trace_id, strict, correlated=bool(expect.match))
     rendered = _render_value(expect.match, context, secret)
     matched = [
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
@@ -441,7 +445,7 @@ def _rabbit_publish(
         and event.entity == expect.routing_key
         and (event.raw or {}).get("exchange") == expect.exchange
     ]
-    narrowed = _narrow(pool, trace_id, strict)
+    narrowed = _narrow(pool, trace_id, strict, correlated=bool(expect.match))
     rendered = _render_value(expect.match, context, secret) if expect.match else {}
     matched = [
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
@@ -522,7 +526,7 @@ def _nats(
         for event in events
         if event.kind == "nats" and event.entity == expect.subject and event.op == "publish"
     ]
-    narrowed = _narrow(pool, trace_id, strict)
+    narrowed = _narrow(pool, trace_id, strict, correlated=bool(expect.match))
     rendered: object = {}
     if expect.match:
         rendered = _render_value(expect.match, context or {}, secret or (lambda alias: alias))
@@ -530,7 +534,16 @@ def _nats(
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
     ]
     met = bool(matched)
-    if expect.consumed_by:
+    if expect.consumed_by and expect.stream:
+        from qa_mcp.watchers.nats import dead_lettered
+
+        for event in matched:
+            seq = (event.raw or {}).get("seq")
+            if isinstance(seq, int) and dead_lettered(
+                events, expect.stream, expect.consumed_by, seq
+            ):
+                met = False
+    if met and expect.consumed_by:
         met = met and all(
             isinstance(event.raw, dict) and event.raw.get("consumed") is True for event in matched
         )
@@ -569,13 +582,23 @@ def _message_consumed(event: ChangeEvent, offsets: dict[tuple[str, int], int]) -
     return is_consumed(offsets.get((event.entity, partition)), offset)
 
 
-def _narrow(events: list[ChangeEvent], trace_id: str, strict: bool = False) -> list[ChangeEvent]:
-    """Prefer events with this step's trace. Without strict, fall back to untraced events
-    (then `match` fields must do the correlation). Events traced to another step never match."""
+def _narrow(
+    events: list[ChangeEvent],
+    trace_id: str,
+    strict: bool = False,
+    correlated: bool = True,
+) -> list[ChangeEvent]:
+    """Prefer events with this step's trace. Events traced to another step never match.
+
+    Untraced events are accepted only when something else ties them to this step
+    (`correlated`: the expectation has `match` fields, or the entity itself is specific, like
+    a rendered Redis key) and strict correlation is off. Otherwise an untraced row from a
+    concurrent test could pass for ours.
+    """
     if not trace_id:
         return events
     own = [event for event in events if event.trace_id == trace_id]
-    if own or strict:
+    if own or strict or not correlated:
         return own
     return [event for event in events if not event.trace_id]
 
@@ -642,7 +665,8 @@ def _report(
         met=met,
         matched=[_identity(event) for event in matched[:20]],
         near_misses=[_identity(event) for event in near[:5]],
-        correlation=correlation_tag(matched, trace_id),
+        correlation=correlation_tag(matched, trace_id)
+        or ("untraced-rejected" if any(not event.trace_id for event in near) else ""),
     )
 
 

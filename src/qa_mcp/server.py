@@ -338,6 +338,41 @@ def get_journey(run_id: str, scenario: str, step: str) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
+async def discover_auth(service: str, env: str | None = None) -> dict[str, Any]:
+    """How `service` authenticates, from its loaded OpenAPI: schemes, which endpoints need
+    them, the login route, and a draft `security:` environment section (secret refs only).
+    With `env`, also calls one secured GET without credentials to confirm it is enforced."""
+    from qa_mcp.discovery.auth import discover_auth as describe
+    from qa_mcp.discovery.auth import probe_auth
+    from qa_mcp.policy import Action, require
+
+    validate_service(service)
+    found = describe(service)
+    if env is not None:
+        environment = load_environment(env)
+        require(environment, Action.READ_REQUESTS)
+        found["live"] = await probe_auth(service, environment.base_urls[service])
+    return found
+
+
+@mcp.tool()
+@guarded
+def propose_journeys(
+    service: str, repo: str | None = None, map_name: str | None = None
+) -> dict[str, Any]:
+    """Draft `routes` / `on_consume` entries for `service` from its OpenAPI, AsyncAPI roles,
+    declared tables, and (with `repo`, a service-map repos key) producer/listener code.
+    Returns a JSON Patch to review and pass to propose_map_patch. Nothing is applied."""
+    from qa_mcp.discovery.journeys import propose_journeys as draft
+    from qa_mcp.journey.run import load_map
+
+    validate_service(service)
+    hits = read_repo(repo)["hits"] if repo else []
+    return draft(load_map(map_name), service, hits)
+
+
+@mcp.tool()
+@guarded
 def get_service_map(service: str | None = None) -> dict[str, Any]:
     """Service map entries and the flows that mention them."""
     if service is not None:

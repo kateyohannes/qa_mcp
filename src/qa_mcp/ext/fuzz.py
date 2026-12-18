@@ -113,12 +113,10 @@ async def run_schemathesis(
     from qa_mcp.policy import Action, require
 
     require(environment, Action.FUZZ)
-    from qa_mcp.spec.openapi import SPECS
+    from qa_mcp.spec.openapi import ensure_loaded
 
-    loaded = SPECS.get(service)
-    if loaded is None:
-        raise ValueError("openapi spec is not loaded")
     base = environment.base_urls[service].rstrip("/")
+    loaded = await asyncio.to_thread(ensure_loaded, service, base)
     headers = await _auth_header(environment, base)
     failures = await asyncio.to_thread(_execute, loaded.source, base, max_examples, path, headers)
     evidence = fuzz_file(service)

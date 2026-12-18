@@ -12,6 +12,16 @@
 - Configurable correlation (`Environment.correlation`): extra request header, message headers, payload fields, DB columns. Matches are tagged `trace` or `untraced`.
 - Redis expectations: key globs, hash `field`, `value`, `ttl_min`/`ttl_max`, `connection` for multiple instances.
 - Journeys: `journey_cap` per step (hops cut off become `still_running`), and `$.row` for checking events against the row just written.
+- WebSocket, SSE and TCP steps (`protocol`, `send`, `receive`).
+- `expect.probe`: polled HTTP or read-only SQL checks for stores without a watcher (ClickHouse, Elasticsearch, S3/MinIO, any REST API); new `http` connection kind.
+- `database:` on db expectations and journey writes: several databases on one Postgres server.
+- `discover_auth` and `propose_journeys` tools. Fix: security checks now cover endpoints that inherit document-level `security`.
+- Load tests: the post-load sample follows journeys (`sanity_journey`) with per-hop stats. Latency regressions are attributed (knock-on steps are no longer flagged).
+- `QA_MCP_EXECUTION=spawn`: the server starts its own `qa-worker` processes (Redis required, falls back in-process).
+- Dead letters by default: JetStream max-deliveries/terminated advisories on NATS, the queue's dead-letter exchange on RabbitMQ.
+- Untraced events are accepted only with `match` fields (`correlation: untraced-rejected` otherwise).
+- Fuzzing and security checks fetch the OpenAPI themselves; security checks run without a `security` section (auth header derived from the spec). `capture_code` reads one-time codes from test mail/SMS catchers.
+- `journey_cap: auto` (default) sizes the cap from the plan; journey depth up to 50.
 - Claude Code: `wait_for_run` and `start_run(wait_seconds=...)` wait with progress and return the summary. `QA_MCP_CONFIG_ROOTS` loads environments, scenarios, suites, load profiles and service maps from your own folders. `QA_MCP_QUEUE=auto` (new default) falls back to the in-process queue when Redis is down. `.claude/settings.json` ships the approval deny rules.
 
 ## 0.2.0
