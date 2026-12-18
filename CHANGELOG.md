@@ -1,7 +1,45 @@
 # Changelog
 
-## Unreleased (end-to-end gap fixes)
+## 0.3.0 — production readiness (2026-12-18)
 
+Nothing removed or renamed: every config, tool and output field from 0.2.0 keeps working.
+See docs/14-production-readiness.md.
+
+- **No false failures from qa-mcp itself.** New failure kind `infra`: a check that could not be made (watcher
+  disconnected during the window, event buffer overflowed, collect error, unreadable consumer offsets, dependency
+  unreachable at arm time) is `infra`, not `effect`. Runs whose only failures are `infra` end as `error`; run
+  snapshots add an `infra` count; JUnit writes `<error>` instead of `<failure>`; the HTML timeline shows ⚠️; the
+  `analyze_run` prompt lists them as environment problems.
+- **Watchers recover by themselves.** Kafka, CDC, Mongo, Redis, Oracle poll, MySQL binlog and Postgres logical
+  watchers run under a supervisor with backoff and a liveness probe every `QA_MCP_WATCHER_PROBE_S` (5s). Kafka/CDC
+  resume from tracked offsets, Mongo from its resume token, binlog from its position, Oracle from its last id
+  (no gap); Redis keyspace, NATS core and the RabbitMQ tap record a gap. NATS pings every 5s.
+- Kafka: a re-arm with more topics no longer skips messages published during the rebuild (offset seek).
+- Event buffers report overflow; size `QA_MCP_RING_SIZE` (default 20000), payloads above
+  `QA_MCP_MAX_EVENT_BYTES` (1 MiB) keep their top-level fields and are marked `_truncated`.
+- Errors that were swallowed are now reported: Kafka committed-offset reads, NATS `consumer_info`, CDC topic
+  refresh, Mongo change-stream errors (a dead stream used to look idle forever).
+- `health` adds `uptime_s`, `watchers`, `degraded` (status/version unchanged). New `readiness` tool: store, queue,
+  worker pool and every watcher; `ready: false` while any is down.
+- Logging: structlog and standard-library logs, scrubbed, to stderr; `QA_MCP_LOG_LEVEL`, `QA_MCP_LOG_FORMAT=json`;
+  run/scenario lifecycle events.
+- Shutdown and recovery: SIGTERM stops the server cleanly and finishes its runs as `error` ("aborted: …"); on start,
+  runs whose owner process died are finished the same way. `qa-worker` drains for `QA_MCP_SHUTDOWN_GRACE_S` (60s);
+  an interrupted job is no longer acked (it used to be lost) and another worker reclaims it; a failing job no
+  longer stops the worker.
+- `QA_MCP_MAX_CONCURRENT_RUNS` (default 20).
+- Postgres run store fixed (`QA_MCP_DB=postgresql+asyncpg://…`): timestamps are `TIMESTAMPTZ` (aware values were
+  refused), finishing a run is one conditional UPDATE (safe across processes). testbed seeds a `qa_store` database.
+- Evidence grouping derives the entity from the expectation (no built-in demo names).
+- CI (`.github/workflows/ci.yml`): ruff, mypy, schema check, unit tests, `pip-audit`, an MCP stdio smoke test
+  (`scripts/mcp_smoke.py`); nightly/manual testbed integration; tag `v*` releases wheel, SBOM and a GHCR image.
+- Docker image: `.dockerignore` (no `.env`, reports or `.git` in the image), multi-stage, non-root user, JSON logs.
+
+## Unreleased before 0.3.0 (end-to-end gap fixes)
+
+- Fix (first integration run): the Kafka watcher now keeps every topic armed so far. Before, a second arm in the same step (plain kafka expectations after a journey) rebuilt the consumer with only the new topics, so journey hops such as `notification.sent` timed out.
+- Fix: the post-load sanity sample first waits for the flow's Kafka consumer groups to drain (`LoadTest.sanity_drain`, default 60s). Undrained lag fails the sample with the lag figures instead of a misleading hop timeout. `consumer_lag` now lists every Kafka `on_consume` group from the service map, not a hard-coded payment-svc.
+- Fix (testbed): Postgres allows `pgoutput` next to `wal2json` (`output_plugin_libraries=wal2json,pgoutput`), so the Debezium connector can create its slot. `register.sh` restarts failed connector tasks.
 - `journey: auto`: one API call is followed hop by hop from the service map (`routes`, `on_consume`), with per-hop timeouts, payload-to-row `check`s, strict correlation, a timeline in the reports, one JUnit case per hop, and the `plan_journey` / `get_journey` tools.
 - Test bed: `notification-svc` with `BUG_NOTIF_*` switches. The service map example is schema v2.
 - CDC: the watcher uses manual partition assignment and picks up new Debezium topics. The Debezium Postgres connector is registered by `seed.sh` (cdc profile). Oracle LogMiner setup with the `oracle-cdc` profile.

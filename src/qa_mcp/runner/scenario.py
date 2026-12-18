@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from qa_mcp.config.models import Environment, Scenario, Step
+from qa_mcp.runner.infra import kind_for
 from qa_mcp.runner.models import Failure, RedactedRequest, ScenarioResult, StepResult
 from qa_mcp.runner.side_effects import arm_side_effects, collect_side_effects, has_side_effects
 from qa_mcp.runner.step import client, execute_step
@@ -102,7 +103,7 @@ async def _one(
             return StepResult(
                 name=step.name,
                 ok=False,
-                failures=[Failure(kind="error", detail=f"journey: {exc}")],
+                failures=[Failure(kind=kind_for(exc), detail=f"journey: {exc}")],
                 request=RedactedRequest(method="", url=""),
             )
     if has_side_effects(step):
@@ -112,7 +113,7 @@ async def _one(
             return StepResult(
                 name=step.name,
                 ok=False,
-                failures=[Failure(kind="error", detail=str(exc))],
+                failures=[Failure(kind=kind_for(exc), detail=str(exc))],
                 request=RedactedRequest(method="", url=""),
             )
     try:
@@ -140,7 +141,7 @@ async def _one(
             return StepResult(
                 name=step.name,
                 ok=False,
-                failures=[Failure(kind="error", detail=f"capture_code: {exc}")],
+                failures=[Failure(kind=kind_for(exc), detail=f"capture_code: {exc}")],
                 request=RedactedRequest(method="", url=""),
             )
     started = time.monotonic()

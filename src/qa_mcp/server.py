@@ -1,5 +1,6 @@
 """MCP entrypoint. Tools stay deterministic; the agent plans and reads results."""
 
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -57,6 +58,7 @@ from qa_mcp.watchers.hub import get_hub, reveal
 configure_logging()
 
 _ARMS: dict[str, list[tuple[Any, Cursor]]] = {}
+_STARTED = time.monotonic()
 
 # mcp 2 renamed FastMCP to MCPServer. stdio is still the default transport.
 mcp = MCPServer("qa-mcp", version=__version__)
@@ -64,9 +66,30 @@ mcp = MCPServer("qa-mcp", version=__version__)
 
 @mcp.tool()
 @guarded
-def health() -> dict[str, str]:
-    """Return qa-mcp version and status."""
-    return {"status": "ok", "version": __version__}
+def health() -> dict[str, Any]:
+    """Liveness: version, uptime and the state of opened watchers. `status` is "ok" while the
+    server answers; `degraded` lists watchers that are reconnecting. Use `readiness` for the
+    store / queue / worker checks."""
+    watchers = get_hub().health()
+    degraded = sorted(name for name, entry in watchers.items() if entry.get("state") != "running")
+    return {
+        "status": "ok",
+        "version": __version__,
+        "uptime_s": round(time.monotonic() - _STARTED, 1),
+        "watchers": {name: entry.get("state") for name, entry in watchers.items()},
+        "degraded": degraded,
+    }
+
+
+@mcp.tool()
+@guarded
+async def readiness() -> dict[str, Any]:
+    """Can tests run and be trusted now? Checks the store, the job queue, the worker pool and
+    every opened watcher (state, last error, disconnect gaps, buffer use). `ready` is false
+    while any of them is down: wait, or expect `infra` results."""
+    from qa_mcp.readiness import readiness as check
+
+    return await check()
 
 
 @mcp.tool()
@@ -515,6 +538,10 @@ def analyze_run(run_id: str) -> str:
         "For journey failures (effects starting with 'journey'), call get_journey and name the\n"
         "FIRST failed hop, the service that owns it, and the mismatch or timeout detail.\n"
         "Hops after it are 'skipped' because of it, not separate defects.\n"
+        "Failures of kind 'infra' (and runs with status 'error') mean qa-mcp could not watch a\n"
+        "dependency (disconnected, buffer overflow, unreadable offsets). They are NOT defects of\n"
+        "the system under test: list them separately as environment problems, call health,\n"
+        "and recommend a re-run once the dependency is healthy.\n"
         "6. Call write_report with that analysis so it is saved on the run."
     )
 
@@ -686,8 +713,44 @@ def load_scenario_from_step(step: Step, variables: dict[str, Any]) -> Scenario:
 
 
 def main() -> None:
-    """Entry point for the `qa-mcp` script: serve MCP over stdio."""
-    mcp.run()
+    """Entry point for the `qa-mcp` script: serve MCP over stdio.
+
+    SIGTERM stops the server like Ctrl-C. On the way out, runs this process was driving are
+    finished as `error` ("aborted: ...") instead of staying `running` forever."""
+    import signal
+
+    def _terminate(signum: int, _frame: object) -> None:
+        raise SystemExit(128 + signum)
+
+    previous = signal.signal(signal.SIGTERM, _terminate)
+    try:
+        mcp.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        _shutdown()
+
+
+def _shutdown() -> None:
+    import asyncio
+
+    from qa_mcp.engine.runs import OWNER, abort_runs
+    from qa_mcp.store.db import Store
+
+    async def finish() -> None:
+        store = Store()  # a fresh engine: the server's event loop is gone
+        try:
+            await abort_runs(store, "qa-mcp server stopped", only_owner=OWNER)
+        finally:
+            await store.engine.dispose()
+
+    try:
+        asyncio.run(finish())
+    except Exception as exc:  # never mask the exit reason
+        import structlog
+
+        structlog.get_logger("qa_mcp.server").warning("shutdown_cleanup_failed", error=str(exc))
 
 
 if __name__ == "__main__":

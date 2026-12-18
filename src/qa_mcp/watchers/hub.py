@@ -1,6 +1,7 @@
 """One long-lived watcher per connection. Scenarios arm and collect; they do not reconnect."""
 
 import asyncio
+import logging
 import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -18,6 +19,8 @@ from qa_mcp.watchers.oracle import OracleWatcher
 from qa_mcp.watchers.postgres import PostgresWatcher
 from qa_mcp.watchers.rabbit import RabbitTapWatcher, RabbitWatcher
 from qa_mcp.watchers.redis import RedisWatcher
+
+log = logging.getLogger("qa_mcp.watchers")
 
 _SECRET = re.compile(r"\{\{\s*secret:([^}]+)\}\}")
 
@@ -192,6 +195,41 @@ class Hub:
     def cursors(self) -> list[Cursor]:
         return []
 
+    def opened(self) -> list[tuple[str, Any]]:
+        groups: dict[str, dict[str, Any]] = {
+            "postgres": dict(self.postgres),
+            "mongo": dict(self.mongo),
+            "kafka": dict(self.kafka),
+            "redis": dict(self.redis),
+            "mysql": dict(self.mysql),
+            "oracle": dict(self.oracle),
+            "nats": dict(self.nats),
+            "rabbit": dict(self.rabbit),
+            "cdc": dict(self.cdc),
+            "rabbit_tap": dict(self.rabbit_tap),
+        }
+        return [
+            (f"{kind}:{key}", watcher)
+            for kind, items in groups.items()
+            for key, watcher in items.items()
+        ]
+
+    def health(self) -> dict[str, dict[str, Any]]:
+        """State of every opened watcher (`running`/`reconnecting`), errors, gaps, buffer use."""
+        report: dict[str, dict[str, Any]] = {}
+        for label, watcher in self.opened():
+            health = getattr(watcher, "health", None)
+            entry: dict[str, Any] = (
+                health.snapshot() if health is not None else {"state": "running"}
+            )
+            ring = getattr(watcher, "ring", None)
+            if ring is not None:
+                entry["buffered"] = len(ring)
+                entry["buffer_size"] = ring.maxlen
+                entry["dropped"] = ring.dropped
+            report[label] = entry
+        return report
+
     async def close(self) -> None:
         opened: list[Any] = [
             *self.postgres.values(),
@@ -206,7 +244,10 @@ class Hub:
             *self.rabbit_tap.values(),
         ]
         for watcher in opened:
-            await watcher.close()
+            try:
+                await watcher.close()
+            except Exception as exc:  # keep closing the rest
+                log.warning("closing watcher %s failed: %s", getattr(watcher, "name", "?"), exc)
         self.postgres.clear()
         self.mongo.clear()
         self.kafka.clear()

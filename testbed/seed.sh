@@ -15,6 +15,11 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
+# qa-mcp's own run store on Postgres (QA_MCP_DB), kept apart from the system under test.
+if ! compose exec -T postgres psql -U qa -d shop -tAc "SELECT 1 FROM pg_database WHERE datname='qa_store'" | grep -q 1; then
+  compose exec -T postgres psql -U qa -d shop -c "CREATE DATABASE qa_store"
+fi
+
 compose exec -T postgres psql -U qa -d shop <<'SQL'
 CREATE TABLE IF NOT EXISTS orders (
   id BIGSERIAL PRIMARY KEY,

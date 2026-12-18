@@ -44,4 +44,7 @@ class LoadTest(_Strict):
     # Run the post-load sample with `journey: auto` on every step whose route is on the
     # service map, so a green load test can't hide a broken event chain.
     sanity_journey: bool = True
+    # Before the post-load sample, wait up to this long for the flow's Kafka consumer groups
+    # to catch up. Undrained lag fails the sample with the lag figures (not a hop timeout).
+    sanity_drain: str = "60s"
     tolerance: float = 0.15

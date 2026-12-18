@@ -7,6 +7,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import yaml
@@ -23,8 +24,9 @@ from qa_mcp.config.models import (
 )
 from qa_mcp.journey.evaluate import JourneyEvaluator
 from qa_mcp.journey.planner import Plan, plan
+from qa_mcp.runner import infra
 from qa_mcp.runner.models import EffectReport, Failure, StepResult
-from qa_mcp.runner.side_effects import Armed, _events, arm_side_effects
+from qa_mcp.runner.side_effects import Armed, _events, arm_side_effects, committed_offsets
 from qa_mcp.secrets.resolver import SecretResolver
 
 # Upper bound for `journey_cap` (QA_MCP_JOURNEY_MAX_CAP, seconds). Default one hour.
@@ -202,7 +204,7 @@ async def finish(
             offsets: dict[str, dict[tuple[str, int], int]] = {}
             if prepared.armed.kafka is not None:
                 for group in evaluator.groups("kafka"):
-                    offsets[group] = await prepared.armed.kafka.committed(group)
+                    offsets[group] = await committed_offsets(prepared.armed, group)
             now = time.monotonic()
             if evaluator.step(events, offsets, now) or now > deadline:
                 break
@@ -210,6 +212,29 @@ async def finish(
         if not evaluator.done():
             evaluator.stop_at_cap(f"{cap_s:.0f}s")
     hops = evaluator.summary()
+    found = infra.check(
+        prepared.armed.cursors,
+        prepared.armed.errors,
+        datetime.fromtimestamp(prepared.armed.since, UTC),
+        datetime.now(UTC),
+    )
+    planned = {hop.id: hop for hop in prepared.plan.hops}
+    unverifiable: dict[str, str] = {}
+    for hop in hops:
+        if hop.status not in {"timeout", "still_running"} or not found:
+            continue
+        spec = planned.get(hop.id)
+        if spec is None:
+            continue
+        problem = found.for_hop(
+            spec.kind,
+            spec.broker,
+            infra_source(spec),
+            spec.consume.group if spec.consume is not None else None,
+        )
+        if problem:
+            unverifiable[hop.id] = problem
+            hop.detail = f"infra: {problem}" + (f"; {hop.detail}" if hop.detail else "")
     result.journey = [hop.model_dump() for hop in hops]
     for hop in hops:
         result.effects.append(
@@ -220,10 +245,23 @@ async def finish(
                 near_misses=[f"{hop.status}: {hop.detail}"] if hop.detail else [],
             )
         )
-        if hop.status in {"failed", "timeout", "still_running"}:
+        if hop.id in unverifiable:
+            result.failures.append(
+                Failure(kind="infra", detail=f"journey {hop.label}: not verifiable: {hop.detail}")
+            )
+        elif hop.status in {"failed", "timeout", "still_running"}:
             result.failures.append(
                 Failure(kind="effect", detail=f"journey {hop.label}: {hop.status} {hop.detail}")
             )
     for note in prepared.plan.notes:
         result.effects.append(EffectReport(expectation=f"journey note {note}", met=True))
     result.ok = not result.failures
+
+
+def infra_source(hop: Any) -> str | None:
+    """The DB source name a `db` hop's events come from (matches the watcher name)."""
+    if hop.write is None:
+        return None
+    from qa_mcp.watchers.hub import source_name
+
+    return source_name(hop.write.source, hop.write.database)

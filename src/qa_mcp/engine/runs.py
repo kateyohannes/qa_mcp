@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import os
+import socket
 import subprocess
 import uuid
 from collections import defaultdict
@@ -11,6 +12,8 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import structlog
 
 from qa_mcp.analysis.evidence import publish_run
 from qa_mcp.config.load import load_environment, load_scenario
@@ -27,6 +30,52 @@ from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.spec.openapi import load_openapi
 from qa_mcp.store.db import Store
 
+log = structlog.get_logger("qa_mcp.engine")
+
+# Which process drives a run: "<host>:<pid>:<boot>". A run whose owner is gone is aborted on
+# the next start instead of staying "running" forever.
+OWNER = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+
+
+def owner_gone(owner: object) -> bool:
+    """True when `owner` is a process on this host that no longer runs (or an earlier boot of
+    this pid). Owners on other hosts are never judged."""
+    if not isinstance(owner, str) or owner.count(":") < 2:
+        return False
+    host, pid_text, boot = owner.rsplit(":", 2)
+    if host != socket.gethostname():
+        return False
+    try:
+        pid = int(pid_text)
+    except ValueError:
+        return False
+    if pid == os.getpid():
+        return owner != OWNER
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+async def abort_runs(store: "Store", reason: str, *, only_owner: str | None = None) -> list[str]:
+    """Finish unfinished runs as `error` with `reason`: those owned by `only_owner`, or (when
+    None) those whose owner process is gone. Returns the run ids."""
+    aborted: list[str] = []
+    for run in await store.unfinished_runs():
+        owner = (run.get("totals") or {}).get("owner")
+        mine = only_owner is not None and owner == only_owner
+        if not mine and (only_owner is not None or not owner_gone(owner)):
+            continue
+        await store.update_totals(run["id"], error=f"aborted: {reason}")
+        if await store.claim_finish(run["id"], "error"):
+            aborted.append(str(run["id"]))
+            log.warning("run_aborted", run_id=run["id"], reason=reason, owner=owner)
+    return aborted
+
+
 Runner = Callable[[Scenario, Environment, SecretResolver], Awaitable[ScenarioResult]]
 
 
@@ -41,8 +90,19 @@ class Engine:
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._ready = False
 
+    def _admit(self) -> None:
+        """Refuse a new run while QA_MCP_MAX_CONCURRENT_RUNS (default 20) are in progress."""
+        limit = int(os.environ.get("QA_MCP_MAX_CONCURRENT_RUNS", "20"))
+        active = sum(1 for task in self._drives.values() if not task.done())
+        if limit > 0 and active >= limit:
+            raise RuntimeError(
+                f"{active} runs are in progress; the limit is {limit} "
+                "(QA_MCP_MAX_CONCURRENT_RUNS). Wait for one to finish or cancel one."
+            )
+
     async def start(self, suite_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
         await self._ensure()
+        self._admit()
         spec, suite_path = load_suite(suite_name)
         paths = expand_suite(spec, suite_path)
         environment = load_environment(env_name)
@@ -62,6 +122,7 @@ class Engine:
             total=len(paths),
             triggered_by=triggered_by,
             git_sha=_git_sha(),
+            owner=OWNER,
         )
         execution = await _prepare_execution(warnings)
         queue = queue_for(run_id)
@@ -75,6 +136,16 @@ class Engine:
             await self.store.update_totals(run_id, warnings=warnings)
         from qa_mcp.engine.queue import queue_mode
 
+        log.info(
+            "run_started",
+            run_id=run_id,
+            suite=str(suite_path),
+            env=env_name,
+            scenarios=len(paths),
+            queue=queue_mode(),
+            triggered_by=triggered_by,
+        )
+
         return {
             "run_id": run_id,
             "scenarios": len(paths),
@@ -85,6 +156,7 @@ class Engine:
 
     async def start_load(self, load_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
         await self._ensure()
+        self._admit()
         from qa_mcp.perf.runner import load_load_test
 
         environment = load_environment(env_name)
@@ -105,6 +177,7 @@ class Engine:
             total=1,
             triggered_by=triggered_by,
             git_sha=_git_sha(),
+            owner=OWNER,
         )
         self._drives[run_id] = asyncio.create_task(
             self._drive_load(run_id, load, environment), name=f"load-{run_id}"
@@ -156,11 +229,13 @@ class Engine:
         try:
             ok = await execute_load(self.store, run_id, load, environment)
         except Exception as exc:
+            log.error("load_failed", run_id=run_id, error=str(exc)[:500])
             await self.store.update_totals(run_id, error=str(exc)[:500])
             await self.store.set_status(run_id, "error", finished=True)
             await self._notify(run_id, "error")
             return
         final = "passed" if ok else "failed"
+        log.info("load_finished", run_id=run_id, status=final)
         await self.store.set_status(run_id, final, finished=True)
         await self._notify(run_id, final)
 
@@ -291,15 +366,20 @@ class Engine:
     async def _finalize(self, run_id: str) -> None:
         run = await self.store.get_run(run_id)
         rows = await self.store.scenarios(run_id)
-        failed = sum(1 for row in rows if not row["ok"])
+        failing = [row for row in rows if not row["ok"]]
+        failed = len(failing)
         if run_id in self._cancel or run["status"] == "cancelled":
             final = "cancelled"
+        elif failed and all(is_infra(row.get("error")) for row in failing):
+            # Nothing was shown to be wrong; the environment could not be checked.
+            final = "error"
         elif failed:
             final = "failed"
         else:
             final = "passed"
         if not await self.store.claim_finish(run_id, final):
             return
+        log.info("run_finished", run_id=run_id, status=final, scenarios=len(rows), failed=failed)
         await self._write_reports(run_id)
         await self._notify(run_id, final)
 
@@ -480,8 +560,19 @@ class Engine:
         scenario_name = Path(job.scenario_path).stem
         try:
             scenario_name = load_scenario(job.scenario_path).scenario
-        except Exception:
-            pass
+        except Exception as exc:  # the row is still stored under the file name
+            log.debug("scenario_name_unreadable", path=job.scenario_path, error=str(exc))
+        outcome = "passed" if ok else ("infra" if is_infra(error) else "failed")
+        (log.info if ok else log.warning)(
+            "scenario_finished",
+            run_id=job.run_id,
+            scenario=scenario_name,
+            index=job.index,
+            outcome=outcome,
+            worker=worker,
+            duration_ms=duration_ms,
+            error=(error or "")[:300] or None,
+        )
         await self.store.add_scenario(
             scenario_id=scenario_id,
             run_id=job.run_id,
@@ -515,6 +606,7 @@ class Engine:
             "done": done,
             "passed": passed,
             "failed": failed,
+            "infra": sum(1 for row in rows if not row["ok"] and is_infra(row.get("error"))),
             "remaining": max(0, total - done),
             "elapsed_s": round(elapsed, 3),
             "eta_s": eta,
@@ -551,6 +643,10 @@ class Engine:
         if not self._ready:
             await self.store.init()
             self._ready = True
+            try:
+                await abort_runs(self.store, "the qa-mcp process that drove this run stopped")
+            except Exception as exc:  # recovery must never block new runs
+                log.warning("orphan_recovery_failed", error=str(exc)[:300])
 
     async def _drift_warnings(self, env_name: str, environment: Environment) -> list[str]:
         if self.runner is not execute_scenario:
@@ -611,17 +707,30 @@ async def _prepare_execution(warnings: list[str]) -> str:
 
 
 def _first_error(steps: object) -> str | None:
+    """First failure as "kind: detail". A real failure is preferred over an infra one, so
+    an error string starting with "infra:" means every failure was infrastructure."""
     if not isinstance(steps, list):
         return None
+    first_infra: str | None = None
     for step in steps:
         if not isinstance(step, dict) or step.get("ok"):
             continue
         failures = step.get("failures") or []
-        if isinstance(failures, list) and failures:
-            first = failures[0]
-            if isinstance(first, dict):
-                return f"{first.get('kind')}: {first.get('detail')}"
-    return None
+        if not isinstance(failures, list):
+            continue
+        for item in failures:
+            if not isinstance(item, dict):
+                continue
+            text = f"{item.get('kind')}: {item.get('detail')}"
+            if item.get("kind") != "infra":
+                return text
+            first_infra = first_infra or text
+    return first_infra
+
+
+def is_infra(error: object) -> bool:
+    """A scenario row whose failures were all infrastructure (see runner/infra.py)."""
+    return isinstance(error, str) and error.startswith("infra:")
 
 
 def _git_sha() -> str | None:

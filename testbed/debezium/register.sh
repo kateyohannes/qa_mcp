@@ -8,6 +8,8 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 curl -sf -X PUT -H 'Content-Type: application/json' --data @"$config" "$url/connectors/$name/config" >/dev/null
+# A connector that failed earlier (e.g. before a Postgres config fix) stays FAILED until restarted.
+curl -sf -X POST "$url/connectors/$name/restart?includeTasks=true&onlyFailed=true" >/dev/null || true
 for _ in $(seq 1 60); do
   state=$(curl -sf "$url/connectors/$name/status" | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("tasks") or [{}]; print(d["connector"]["state"], t[0].get("state","NONE"))' 2>/dev/null || echo "UNKNOWN NONE")
   if [ "$state" = "RUNNING RUNNING" ]; then echo "$name RUNNING"; exit 0; fi

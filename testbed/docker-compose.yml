@@ -14,7 +14,7 @@ services:
         "-c",
         "max_replication_slots=10",
         "-c",
-        "output_plugin_libraries=wal2json",
+        "output_plugin_libraries=wal2json,pgoutput",
       ]
     ports: ["5432:5432"]
     healthcheck:

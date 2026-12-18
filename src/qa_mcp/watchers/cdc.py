@@ -18,6 +18,7 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.debezium import parse_debezium
+from qa_mcp.watchers.health import PROBE_TIMEOUT_S, Health, Probe, supervise
 from qa_mcp.watchers.ring import Ring
 
 _REFRESH_S = 1.0
@@ -47,6 +48,7 @@ class CdcWatcher:
         self.prefix = prefix
         self.trace_column = trace_column
         self.ring = Ring()
+        self.health = Health(f"cdc:{name}")
         self._consumer: AIOKafkaConsumer | None = None
         self._task: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
@@ -139,16 +141,52 @@ class CdcWatcher:
     async def _ensure_consumer(self) -> None:
         if self._consumer is not None:
             return
+        if self._task is not None and not self._task.done():
+            raise RuntimeError(
+                f"cdc watcher {self.name} is reconnecting ({self.health.last_error})"
+            )
         self._stop = asyncio.Event()
-        self._consumer = AIOKafkaConsumer(
+        await self._connect()
+        self._task = asyncio.create_task(
+            supervise(self.health, self._run, self._stop, reset=self._reset),
+            name=f"cdc-{self.name}",
+        )
+
+    async def _connect(self) -> None:
+        consumer = AIOKafkaConsumer(
             bootstrap_servers=self.brokers,
             group_id=None,
             enable_auto_commit=False,
             auto_offset_reset="earliest",
             metadata_max_age_ms=1000,
         )
-        await self._consumer.start()
-        self._task = asyncio.create_task(self._loop(), name=f"cdc-{self.name}")
+        try:
+            await consumer.start()
+        except Exception:
+            try:
+                await consumer.stop()
+            except Exception:
+                pass
+            raise
+        self._consumer = consumer
+        if self._next:
+            self._reassign()
+
+    async def _run(self) -> None:
+        if self._consumer is None:
+            async with self._lock:
+                if self._consumer is None:
+                    await self._connect()
+        # Partitions resume at their tracked next offset (manual assignment): no gap.
+        self.health.up(lost=False)
+        await self._loop()
+
+    async def _reset(self) -> None:
+        async with self._lock:
+            consumer = self._consumer
+            self._consumer = None
+            if consumer is not None:
+                await consumer.stop()
 
     async def _add_topics(self, topics: set[str]) -> dict[str, int]:
         """Assign the partitions of new topics. Returns end-offset floors for existing ones."""
@@ -200,10 +238,21 @@ class CdcWatcher:
     async def _loop(self) -> None:
         last_refresh = 0.0
         loop = asyncio.get_running_loop()
+        probe = Probe()
         while not self._stop.is_set():
             consumer = self._consumer
             if consumer is None:
-                return
+                raise RuntimeError("cdc consumer is gone")
+            if probe.due():
+                try:
+                    async with self._lock:
+                        await asyncio.wait_for(consumer.topics(), PROBE_TIMEOUT_S)
+                except Exception as exc:
+                    # Offsets are tracked: mark the outage (checks report infra), no gap.
+                    self.health.down(exc if str(exc) else "kafka did not answer")
+                else:
+                    if self.health.state != "running":
+                        self.health.up(lost=False)
             if not self._next:
                 await asyncio.sleep(0.1)
             async with self._lock:
@@ -211,8 +260,8 @@ class CdcWatcher:
                     last_refresh = loop.time()
                     try:
                         await self._pick_up_new_topics()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.health.note(exc)
                 if not self._next:
                     continue
                 batches = await consumer.getmany(timeout_ms=200, max_records=200)

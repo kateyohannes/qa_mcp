@@ -13,6 +13,7 @@ from psycopg.rows import dict_row
 from psycopg2.extras import LogicalReplicationConnection
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.health import Health, supervise_thread
 from qa_mcp.watchers.ring import Ring
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -134,6 +135,7 @@ class LogicalPostgresWatcher:
         self.url = url
         self.slot = slot
         self.ring = Ring()
+        self.health = Health("pg_logical")
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._conn: Any = None
@@ -144,7 +146,12 @@ class LogicalPostgresWatcher:
         await asyncio.to_thread(self._drop_slot)
         await asyncio.to_thread(self._create_slot)
         self._stop.clear()
-        self._thread = threading.Thread(target=self._stream, name="pg-logical", daemon=True)
+        self._thread = threading.Thread(
+            target=supervise_thread,
+            args=(self.health, self._stream, self._stop),
+            name="pg-logical",
+            daemon=True,
+        )
         self._thread.start()
 
     async def arm(self, entities: list[str]) -> Cursor:
@@ -172,6 +179,8 @@ class LogicalPostgresWatcher:
                 decode=True,
                 options={"format-version": "2"},
             )
+            # The slot keeps unread changes while disconnected: resuming loses nothing.
+            self.health.up(lost=False)
             while not self._stop.is_set():
                 ready, _, _ = select.select([cur], [], [], 0.5)
                 if not ready:

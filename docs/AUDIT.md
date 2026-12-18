@@ -286,7 +286,7 @@ Verification: **252 unit tests passed** (new: `test_entrypoint`, `test_correlati
 | 6 | stores with no watcher | `expect.probe`: polled `http` (new `http` connection kind, headers with secret refs) or read-only `sql` (postgres/mysql/oracle, named params, SELECT/WITH only) with JSONPath/column checks, `status`, `rows`, `within` | `test_probe_multidb.py` |
 | 7 | one Postgres database per connection | `database:` on `expect.db` and journey writes. One watcher per (connection, database), sourced `conn/db` | `test_probe_multidb.py` |
 | 10 | no auth discovery | tool `discover_auth(service, env?)`: schemes, secured/public endpoints, login route, a draft `security:` section (secret refs only), optional live enforcement probe. **Bug fixed along the way:** operations inheriting document-level `security` were treated as public, so `run_security_checks` skipped them | `test_discovery_b.py` |
-| 11 | load tests skip the async path | `LoadTest.sanity_journey` (default on): the post-load sample runs `journey: auto` on mapped routes. `sanity.journeys` reports per-hop pass/fail and p95 hop latency | `test_load_b.py` |
+| 11 | load tests skip the async path | `LoadTest.sanity_journey` (default on): after waiting for consumer lag to drain (`sanity_drain`, default 60s), the post-load sample runs `journey: auto` on mapped routes. `sanity.journeys` reports per-hop pass/fail and p95 hop latency | `test_load_b.py` |
 | 12 | discovery doesn't propose routes/on_consume | tool `propose_journeys(service, repo?)`: drafts from OpenAPI mutating routes, response id keys, declared tables, AsyncAPI roles and producer/listener code. Returns a JSON Patch for `propose_map_patch` (human approval) | `test_discovery_b.py` |
 | 16 | runs inside the MCP process | `QA_MCP_EXECUTION=spawn`: the server starts `QA_MCP_SPAWN_WORKERS` `qa-worker` processes (logs in `reports/workers/`), stopped on exit. Without Redis it falls back to in-process with a warning. `start_run` reports `execution` | `test_spawn.py` |
 | 17 | co-moving step flagged as a regression | latency regressions are attributed: the largest rise is primary, and others under 50% of it are `knock_on_of` and not flagged. Error-rate regressions are always flagged | `test_load_b.py` |
@@ -313,3 +313,31 @@ All six statements were accurate for the code at the time. Changes:
 | 6 | fixed 300s cap, depth ≤ 20 | **gap, closed** | `journey_cap: auto` (new default) = slowest chain of hop `within`s + 30s (min 60s), bounded by `QA_MCP_JOURNEY_MAX_CAP`. Depth limit 50. Hops after a `still_running` hop are reported as skipped because of it |
 
 Verification: **304 unit tests passed** (new `tests/unit/test_gaps_round3.py`), ruff/mypy clean, 53 integration tests collect.
+
+
+## Integration run 1 (2026-12-18): 48 passed, 1 failed, 3 errors, 1 skipped
+
+| Result | Cause | Fix |
+|---|---|---|
+| 3 errors, `test_cdc.py` | Debezium's Postgres connector uses `plugin.name: pgoutput`; the testbed Postgres was started with `output_plugin_libraries=wal2json`, which refuses every other output plugin, so the replication slot could not be created. | Compose allows `wal2json,pgoutput`. `register.sh` restarts FAILED tasks. **Recreate the postgres container** (`docker compose up -d --force-recreate postgres`) — the flag is a server start option. |
+| failed, `test_phase5::test_slow_buy_regresses_against_the_baseline` | Not a k6 threshold (all ok, `k6_exit 0`). The healthy baseline was marked failed by the post-load sanity sample (`sanity_journey`, on by default since batch B). `sanity.journeys` showed two causes: (a) `payment-svc consumes order.created` timed out with **178 messages of consumer lag** left by the load — the sample started before the backlog drained, so its event waited behind 178 others past the 15s `within`; (b) `notification-svc publishes notification.sent` timed out even though notification-svc consumed and wrote — the step's plain `kafka:` expectations re-armed the Kafka watcher with only their own topics, dropping the journey's `notification.sent`. | (a) `sanity_drain` (default 60s) waits for every flow consumer group to reach lag 0 before sampling; if it does not, the sample fails with the lag figures. (b) the watcher keeps the union of armed topics. |
+
+Not a failure: 249 `pymysqlreplication` deprecation warnings (third-party, harmless). The Oracle CDC test is skipped unless the `oracle-cdc` profile runs.
+
+Verification: **309 unit tests passed** (new `tests/unit/test_integration_fixes.py`), ruff/mypy clean. Integration needs a re-run on the test environment.
+
+
+## Production readiness, 0.3.0 (2026-12-18)
+
+All 13 items in `docs/14-production-readiness.md` are done without breaking changes (additive fields, a new
+failure kind and tool, env-configurable limits). Problems found while doing it, beyond the original list:
+- Kafka re-arm rebuilt the consumer at `latest`, skipping messages published during the rebuild → offset seek.
+- aiokafka never raises on a lost broker, Redis/Mongo reads look idle on a hung socket → liveness probes.
+- Mongo `_next_change` swallowed every error, so a dead change stream looked idle forever.
+- `qa-worker` acked a job in `finally`, so a worker stopped mid-job lost it; a handler exception ended the worker.
+- Postgres store could not work: aware datetimes into `TIMESTAMP` columns are refused by asyncpg.
+- `COPY . .` without `.dockerignore` put `.env` and reports into the image; the image ran as root.
+
+Verification: **335 unit tests passed** (`test_production_p0.py`, `test_production_p1.py`), ruff/mypy clean,
+schemas unchanged, `scripts/mcp_smoke.py` lists 46 tools over stdio, 56 integration tests collect (new:
+`test_recovery.py`, `test_store_postgres.py`). Integration, image build and workflows need Docker / GitHub.

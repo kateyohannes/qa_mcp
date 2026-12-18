@@ -18,6 +18,8 @@ class Failure(BaseModel):
         "contract",
         "security",
         "stream",
+        # A dependency could not be reached or watched: the check was not possible.
+        "infra",
     ]
     detail: str
 

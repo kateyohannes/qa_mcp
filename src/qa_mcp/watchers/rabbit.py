@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.health import Health
 from qa_mcp.watchers.ring import Ring
 
 
@@ -132,6 +133,7 @@ class RabbitTapWatcher:
         self.name = name
         self.url = url
         self.ring = Ring()
+        self.health = Health(f"rabbit-tap:{name}")
         self._connection: Any = None
         self._channel: Any = None
         self._queue: Any = None
@@ -143,6 +145,10 @@ class RabbitTapWatcher:
         import aio_pika
 
         self._connection = await aio_pika.connect_robust(self.url, timeout=5)
+        # The robust connection redeclares the tap queue and its bindings after a reconnect,
+        # but messages routed while it was gone are not in the (new, exclusive) queue: a gap.
+        self._connection.close_callbacks.add(self._closed)
+        self._connection.reconnect_callbacks.add(self._reopened)
         self._channel = await self._connection.channel()
         self._queue = await self._channel.declare_queue(
             "", exclusive=True, auto_delete=True, durable=False
@@ -195,6 +201,13 @@ class RabbitTapWatcher:
                 },
             )
         )
+
+    def _closed(self, *_: Any) -> None:
+        if self._connection is not None:
+            self.health.down("rabbitmq connection lost")
+
+    def _reopened(self, *_: Any) -> None:
+        self.health.up(lost=True)
 
     async def _on_message(self, message: Any) -> None:
         headers: dict[str, Any] = dict(message.headers or {})

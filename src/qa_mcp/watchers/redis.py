@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from redis.asyncio import Redis
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.health import PROBE_TIMEOUT_S, Health, Probe, supervise
 from qa_mcp.watchers.ring import Ring
 
 # Redis 7 implements DECRBY as INCRBY, and the keyspace event is incrby.
@@ -42,6 +43,7 @@ class RedisWatcher:
         self.name = name
         self.url = url
         self.ring = Ring()
+        self.health = Health(f"redis:{name}")
         self._client: Redis | None = None
         self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
@@ -59,7 +61,10 @@ class RedisWatcher:
         await self._client.ping()
         self._stop.clear()
         self._ready.clear()
-        self._task = asyncio.create_task(self._listen(), name=f"redis-{self.name}")
+        self._task = asyncio.create_task(
+            supervise(self.health, self._listen, self._stop, reset=self._reset),
+            name=f"redis-{self.name}",
+        )
         await asyncio.wait_for(self._ready.wait(), timeout=5)
 
     async def arm(self, entities: list[str]) -> Cursor:
@@ -83,7 +88,10 @@ class RedisWatcher:
         (-1 no expiry, -2 missing)."""
         await self.start()
         client = self._client
-        assert client is not None
+        if client is None:
+            raise RuntimeError(
+                f"redis watcher {self.name} is reconnecting ({self.health.last_error})"
+            )
         kind = _text(await client.type(key))
         value: object = None
         if field is not None:
@@ -107,14 +115,28 @@ class RedisWatcher:
             await self._client.aclose()
             self._client = None
 
+    async def _reset(self) -> None:
+        client = self._client
+        self._client = None
+        if client is not None:
+            await client.aclose()
+
     async def _listen(self) -> None:
-        assert self._client is not None
+        if self._client is None:
+            self._client = Redis.from_url(self.url, socket_connect_timeout=2)
+            await self._client.ping()
         pubsub = self._client.pubsub()
         database = urlsplit(self.url).path.strip("/") or "0"
         await pubsub.psubscribe(f"__keyevent@{database}__:*")
+        # Keyspace notifications are not replayable: an outage is a gap.
+        self.health.up(lost=True)
         self._ready.set()
+        probe = Probe()
         try:
             while not self._stop.is_set():
+                if probe.due():
+                    # A hung connection looks like "no events"; a failed ping reconnects.
+                    await asyncio.wait_for(self._client.ping(), PROBE_TIMEOUT_S)
                 message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=0.2)
                 if not message or message.get("type") not in {"pmessage", "message"}:
                     continue

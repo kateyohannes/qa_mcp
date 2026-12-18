@@ -20,6 +20,7 @@ from qa_mcp.config.models import (
 )
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import docker_logs
+from qa_mcp.runner import infra
 from qa_mcp.runner.models import EffectReport, Failure, StepResult
 from qa_mcp.runner.step import _render_value
 from qa_mcp.secrets.resolver import SecretResolver
@@ -36,6 +37,9 @@ class Armed:
     kafka: KafkaWatcher | None
     logs: list[LogExpect]
     redis: dict[str, Any] = field(default_factory=dict)
+    # Latest collect/offset read error per watcher family, DB source or "<family> consumed_by
+    # <group>"; cleared when a later read succeeds. See runner/infra.py.
+    errors: dict[str, str] = field(default_factory=dict)
 
 
 def has_side_effects(step: Step) -> bool:
@@ -155,7 +159,7 @@ async def collect_side_effects(
         if armed.kafka is not None:
             groups = {item.consumed_by for item in step.expect.kafka if item.consumed_by}
             for group in groups:
-                offsets.update(await armed.kafka.committed(group))
+                offsets.update(await committed_offsets(armed, group))
         reports = evaluate(
             step,
             events,
@@ -177,10 +181,38 @@ async def collect_side_effects(
             break
         await asyncio.sleep(0.1)
     result.effects = reports
+    found = infra.check(
+        armed.cursors, armed.errors, datetime.fromtimestamp(armed.since, UTC), datetime.now(UTC)
+    )
     for report in reports:
-        if not report.met:
+        if report.met:
+            continue
+        problem = (
+            None if report.expectation.endswith(" dlq") else found.for_label(report.expectation)
+        )
+        if problem:
+            result.failures.append(
+                Failure(kind="infra", detail=f"{report.expectation} not verifiable: {problem}")
+            )
+        else:
             result.failures.append(Failure(kind="effect", detail=f"{report.expectation} not met"))
     result.ok = not result.failures
+
+
+async def committed_offsets(armed: Armed, group: str) -> dict[tuple[str, int], int]:
+    """Committed offsets for `group`; a read error is kept on `armed.errors` so an unmet
+    consumed_by is reported as infra, not as "not consumed"."""
+    assert armed.kafka is not None
+    key = f"kafka consumed_by {group}"
+    checked = getattr(armed.kafka, "committed_checked", None)
+    if checked is None:
+        return dict(await armed.kafka.committed(group))
+    found, error = await checked(group)
+    if error:
+        armed.errors[key] = error
+    else:
+        armed.errors.pop(key, None)
+    return dict(found)
 
 
 async def _redis_state(
@@ -223,12 +255,31 @@ async def _redis_state(
 
 
 async def _events(armed: Armed) -> list[ChangeEvent]:
+    """Events from every armed watcher. One failing watcher does not hide the others: its
+    error is kept on `armed.errors` and its expectations become infra failures."""
     now = datetime.now(UTC)
     found: list[ChangeEvent] = []
     for watcher, cursor in armed.cursors:
-        found.extend(await watcher.collect(cursor, now))
+        key = infra.family(watcher)
+        try:
+            found.extend(await watcher.collect(cursor, now))
+        except Exception as exc:
+            name = getattr(watcher, "name", key)
+            armed.errors[key] = f"collect from {name} failed: {type(exc).__name__}: {exc}"[:400]
+            continue
+        armed.errors.pop(key, None)
+        for (_stream, durable), problem in dict(getattr(watcher, "ack_errors", {})).items():
+            armed.errors[f"{key} consumed_by {durable}"] = problem
+        if key == "nats":
+            for durable_key in [k for k in armed.errors if k.startswith("nats consumed_by ")]:
+                durable = durable_key.removeprefix("nats consumed_by ")
+                if not any(d == durable for _, d in getattr(watcher, "ack_errors", {})):
+                    armed.errors.pop(durable_key, None)
     for expect in armed.logs:
-        found.extend(await docker_logs(expect.container, armed.since, limit=1000))
+        try:
+            found.extend(await docker_logs(expect.container, armed.since, limit=1000))
+        except Exception as exc:
+            armed.errors["logs"] = f"docker logs {expect.container}: {exc}"[:400]
     return found
 
 

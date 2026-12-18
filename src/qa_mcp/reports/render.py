@@ -43,8 +43,10 @@ details { margin: 0.5rem 0; }
 <ol class="hops">
 {% for hop in step.journey %}
 {% set bad = hop.status in ['failed', 'timeout', 'still_running'] %}
-<li class="{{ 'pass' if hop.status == 'passed' else ('fail' if bad else 'skip') }}">
-{{ '✅' if hop.status == 'passed' else ('❌' if bad else '⏭') }}
+{% set infra = bad and (hop.detail or '').startswith('infra:') %}
+{% set css = 'pass' if hop.status == 'passed' else ('fail' if bad and not infra else 'skip') %}
+<li class="{{ css }}">
+{{ '✅' if hop.status == 'passed' else ('⚠️' if infra else ('❌' if bad else '⏭')) }}
 {{ hop.label }} — {{ hop.status }}
 {% if hop.hop_latency_ms is not none %}({{ hop.hop_latency_ms }}ms){% endif %}
 {% if hop.detail %}: {{ hop.detail }}{% endif %}
@@ -96,12 +98,20 @@ def junit_xml(payload: dict[str, Any]) -> str:
                     or scenario.get("error")
                     or "failed"
                 )
-                case.add_failure_info(message=message, output=message)
+                if failures and all(item.get("kind") == "infra" for item in failures):
+                    # JUnit <error>: the check could not run (not a defect in the system).
+                    case.add_error_info(message=message, output=message)
+                else:
+                    case.add_failure_info(message=message, output=message)
             cases.append(case)
             cases.extend(_hop_cases(scenario["scenario"], step))
         if not cases and not scenario["ok"]:
             case = TestCase(scenario["scenario"], classname=scenario["scenario"], elapsed_sec=0)
-            case.add_failure_info(message=scenario.get("error") or "failed")
+            error = scenario.get("error") or "failed"
+            if str(error).startswith("infra:"):
+                case.add_error_info(message=error)
+            else:
+                case.add_failure_info(message=error)
             cases.append(case)
         suites.append(TestSuite(scenario["scenario"], cases))
     return str(to_xml_report_string(suites))
@@ -119,7 +129,9 @@ def _hop_cases(scenario: str, step: dict[str, Any]) -> list[TestCase]:
         )
         status = hop.get("status")
         detail = str(hop.get("detail") or status)
-        if status in {"failed", "timeout", "still_running"}:
+        if status in {"timeout", "still_running"} and detail.startswith("infra:"):
+            case.add_error_info(message=f"{status}: {detail}", output=detail)
+        elif status in {"failed", "timeout", "still_running"}:
             case.add_failure_info(message=f"{status}: {detail}", output=detail)
         elif status in {"skipped", "not_applicable", "pending"}:
             case.add_skipped_info(message=f"{status}: {detail}")

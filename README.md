@@ -29,6 +29,10 @@ claude mcp add qa-mcp \
   tool timeout (`MCP_TOOL_TIMEOUT`, in ms, when starting `claude`).
 - **Isolation:** set `QA_MCP_EXECUTION=spawn` (with Redis) and the server starts its own `qa-worker`
   processes, so long suites don't run inside the MCP process.
+- **Trustworthy results:** if qa-mcp cannot watch a dependency (broker down, buffer overflow, unreadable offsets)
+  the check is reported as `infra` and a run with only such failures ends as `error`, never `failed`. Call
+  `readiness` before a big suite; see [production readiness](docs/14-production-readiness.md) for logging, limits,
+  shutdown and the Postgres run store.
 - **Correlation:** if your services propagate their own id (e.g. `X-Correlation-Id`) instead of `traceparent`, set
   `correlation:` in the environment (request header, message headers, payload fields, DB columns).
 - **Required:** keep the deny rules in [`.claude/settings.json`](.claude/settings.json) (or copy them to
@@ -73,6 +77,7 @@ The work is split into three phases, and the AI is **not** in the execution loop
 | 11 | [Improvements](docs/11-improvements.md) | Prioritized next steps after the end-to-end fix |
 | 12 | [Requirements check](docs/12-requirements-check.md) | Original requirements vs. what is built, verified, or missing |
 | 13 | [Advanced QA roadmap](docs/13-advanced-qa-roadmap.md) | Prioritized suggestions: tracing, test effectiveness, coverage, impact selection, messaging correctness, and more |
+| 14 | [Production readiness](docs/14-production-readiness.md) | Limitations that can give a false verdict or block operation, with the fix order (P0 trust, P1 operability, P2 scale/release) |
 | — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
 | — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
 | — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |

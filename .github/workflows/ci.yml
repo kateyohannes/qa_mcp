@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --frozen
+      - name: ruff
+        run: uv run --frozen ruff check src tests && uv run --frozen ruff format --check src tests
+      - name: mypy
+        run: uv run --frozen mypy src
+      - name: schemas are current
+        run: uv run --frozen python scripts/export_schemas.py && git diff --exit-code schemas/
+      - name: unit tests
+        run: uv run --frozen pytest tests/unit -q --junitxml=reports/unit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-junit
+          path: reports/unit.xml
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: dependency audit (known vulnerabilities)
+        run: |
+          uv export --frozen --no-hashes --no-emit-project > requirements.txt
+          uvx pip-audit -r requirements.txt --strict --progress-spinner off
+
+  mcp-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: server starts over stdio and lists tools
+        run: uv run --frozen python scripts/mcp_smoke.py

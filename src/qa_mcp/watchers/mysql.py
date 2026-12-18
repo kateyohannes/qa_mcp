@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.health import Health, supervise_thread
 from qa_mcp.watchers.ring import Ring
 
 
@@ -41,6 +42,9 @@ class MysqlBinlogWatcher:
         self.name = name
         self.url = url
         self.ring = Ring()
+        self.health = Health(f"mysql:{name}")
+        self._log_file: str | None = None
+        self._log_pos: int | None = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -54,7 +58,12 @@ class MysqlBinlogWatcher:
         if not self.url or self._thread is not None:
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._stream, name=f"mysql-{self.name}", daemon=True)
+        self._thread = threading.Thread(
+            target=supervise_thread,
+            args=(self.health, self._stream, self._stop),
+            name=f"mysql-{self.name}",
+            daemon=True,
+        )
         self._thread.start()
 
     async def arm(self, entities: list[str]) -> Cursor:
@@ -87,16 +96,29 @@ class MysqlBinlogWatcher:
         )
 
         settings, schema = _mysql_settings(self.url)
+        resume = self._log_file is not None and self._log_pos is not None
+        options: dict[str, Any] = {}
+        if resume:
+            # Continue from the last binlog position read: an outage loses nothing.
+            options = {"resume_stream": True, "log_file": self._log_file, "log_pos": self._log_pos}
         stream = BinLogStreamReader(
             connection_settings=settings,
             server_id=101,
             blocking=False,
             only_events=[WriteRowsEvent, UpdateRowsEvent, DeleteRowsEvent],
             only_schemas=[schema] if schema else None,
+            **options,
         )
+        marked = False
         try:
             while not self._stop.is_set():
                 event = stream.fetchone()
+                if not marked:
+                    self.health.up(lost=not resume)
+                    marked = True
+                if stream.log_file:
+                    self._log_file = stream.log_file
+                    self._log_pos = stream.log_pos
                 if event is None:
                     time.sleep(0.05)
                     continue

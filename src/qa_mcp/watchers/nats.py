@@ -6,6 +6,7 @@ from typing import Any
 import nats
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.health import Health
 from qa_mcp.watchers.ring import Ring
 
 
@@ -58,6 +59,9 @@ class NatsWatcher:
         self.name = name
         self.url = url
         self.ring = Ring()
+        self.health = Health(f"nats:{name}")
+        # (stream, durable) -> why consumer_info failed; such a durable's "consumed" is unknown.
+        self.ack_errors: dict[tuple[str, str], str] = {}
         self._client: Any = None
         self._js: Any = None
         self._subjects: set[str] = set()
@@ -68,7 +72,29 @@ class NatsWatcher:
     async def start(self) -> None:
         if self._client is not None or not self.url:
             return
-        self._client = await nats.connect(self.url, connect_timeout=2)
+        self._client = await nats.connect(
+            self.url,
+            connect_timeout=2,
+            max_reconnect_attempts=-1,
+            # The default 2-minute ping interval hides an outage for minutes.
+            ping_interval=5,
+            max_outstanding_pings=2,
+            disconnected_cb=self._disconnected,
+            reconnected_cb=self._reconnected,
+            error_cb=self._error,
+        )
+
+    async def _disconnected(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            self.health.down("nats connection lost")
+
+    async def _reconnected(self) -> None:
+        # JetStream reads are by sequence and lose nothing; core subscriptions miss
+        # whatever was published while disconnected.
+        self.health.up(lost=bool(self._subjects))
+
+    async def _error(self, exc: Exception) -> None:
+        self.health.note(exc)
 
     async def arm(
         self,
@@ -124,7 +150,10 @@ class NatsWatcher:
                     continue
                 try:
                     msg = await js.get_msg(stream, seq=seq)
-                except Exception:
+                except Exception as exc:
+                    # Deleted (work-queue retention, purge) or a transient error: retried on
+                    # the next collect, and kept in health for the record.
+                    self.health.note(f"{stream} seq {seq}: {exc}")
                     continue
                 self._seen.add((stream, seq))
                 data = bytes(msg.data).decode("utf-8", errors="replace")[:500]
@@ -147,8 +176,10 @@ class NatsWatcher:
         for stream, durable in self._consumers:
             try:
                 info = await js.consumer_info(stream, durable)
-            except Exception:
+            except Exception as exc:
+                self.ack_errors[(stream, durable)] = f"consumer_info {stream}/{durable}: {exc}"
                 continue
+            self.ack_errors.pop((stream, durable), None)
             floor = int(info.ack_floor.stream_seq)
             pending = int(info.num_pending)
             for event in self.ring.since(0):

@@ -414,11 +414,27 @@ def _related(text: str, flows: list[str]) -> list[str]:
     return [flow for flow in flows if any(part and part in flow for part in re.split(r"\W+", text))]
 
 
+_VERBS = {"writes", "publishes", "consumes"}
+_OPS = {"INSERT", "UPDATE", "DELETE"}
+
+
 def _entity(message: str) -> str:
-    for token in ("order.created", "payment.completed", "payments", "orders", "seats"):
-        if token in message:
-            return token
-    match = re.search(r"[A-Za-z][\w.-]*", message)
+    """The topic, table, key or subject an unmet expectation is about, read from the label
+    shape the runner writes (no system-specific names)."""
+    first = message.split(";", 1)[0].strip()
+    words = first.split()
+    if len(words) >= 2:
+        head = words[0]
+        if head == "journey":
+            for index, word in enumerate(words[:-1]):
+                if word in _VERBS:
+                    target = words[index + 1]
+                    return target.split(".", 1)[1] if word == "writes" and "." in target else target
+        elif head in {"kafka", "nats", "rabbit", "redis", "logs"}:
+            return words[1]
+        elif len(words) >= 3 and words[2] in _OPS:
+            return words[1]
+    match = re.search(r"[A-Za-z][\w.-]*", first)
     return match.group(0) if match else "unknown"
 
 

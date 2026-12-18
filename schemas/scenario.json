@@ -1,5 +1,40 @@
 {
   "$defs": {
+    "CaptureCode": {
+      "additionalProperties": false,
+      "description": "Read a one-time code (OTP, magic-link token) that this step causes to be sent, from a\n**test** mail or SMS catcher with an HTTP API (Mailpit, MailHog, an SMS sink) behind an\n`http` connection. The first `regex` group found in the response that wasn't there before\nthe step becomes `{{ var }}` for later steps. Refused on production environments: this\nreads a test sink, never a real inbox.",
+      "properties": {
+        "connection": {
+          "title": "Connection",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "regex": {
+          "default": "\\b(\\d{4,8})\\b",
+          "title": "Regex",
+          "type": "string"
+        },
+        "var": {
+          "default": "code",
+          "title": "Var",
+          "type": "string"
+        },
+        "within": {
+          "default": "30s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection",
+        "path"
+      ],
+      "title": "CaptureCode",
+      "type": "object"
+    },
     "ChaosHook": {
       "additionalProperties": false,
       "properties": {
@@ -727,6 +762,17 @@
           ],
           "default": null
         },
+        "capture_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "journey": {
           "default": "off",
           "enum": [
@@ -738,7 +784,7 @@
         },
         "journey_depth": {
           "default": 5,
-          "maximum": 20,
+          "maximum": 50,
           "minimum": 1,
           "title": "Journey Depth",
           "type": "integer"
@@ -763,7 +809,7 @@
           "type": "object"
         },
         "journey_cap": {
-          "default": "300s",
+          "default": "auto",
           "title": "Journey Cap",
           "type": "string"
         }

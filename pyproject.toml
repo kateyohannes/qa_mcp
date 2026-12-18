@@ -1,6 +1,6 @@
 [project]
 name = "qa-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server that runs deterministic QA across a multi-service system."
 readme = "README.md"
 authors = [

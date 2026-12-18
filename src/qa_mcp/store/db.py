@@ -5,7 +5,7 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, select
+from sqlalchemy import JSON, DateTime, ForeignKey, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -13,7 +13,9 @@ from qa_mcp.paths import reports_root
 
 
 class Base(DeclarativeBase):
-    pass
+    # Timestamps are written timezone-aware (UTC). Postgres needs TIMESTAMPTZ for that (asyncpg
+    # refuses aware values in a plain TIMESTAMP); SQLite stores both the same way.
+    type_annotation_map = {datetime: DateTime(timezone=True)}
 
 
 class RunRow(Base):
@@ -111,6 +113,17 @@ class Store:
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self._write = asyncio.Lock()
 
+    async def unfinished_runs(self) -> list[dict[str, Any]]:
+        """Runs still queued or running (no finish time)."""
+        async with self.sessions() as session:
+            result = await session.execute(select(RunRow).where(RunRow.finished_at.is_(None)))
+            return [_run_dict(row) for row in result.scalars()]
+
+    async def ping(self) -> None:
+        """Raise when the store database cannot be reached."""
+        async with self.engine.connect() as conn:
+            await conn.exec_driver_sql("SELECT 1")
+
     async def init(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -122,9 +135,10 @@ class Store:
                 if "journey" not in columns:
                     await conn.exec_driver_sql("ALTER TABLE step_results ADD COLUMN journey JSON")
             else:
-                await conn.exec_driver_sql(
-                    "ALTER TABLE step_results ADD COLUMN IF NOT EXISTS journey JSON"
-                )
+                for column in ("effects", "journey"):
+                    await conn.exec_driver_sql(
+                        f"ALTER TABLE step_results ADD COLUMN IF NOT EXISTS {column} JSON"
+                    )
 
     async def create_run(
         self,
@@ -135,8 +149,12 @@ class Store:
         total: int,
         triggered_by: str,
         git_sha: str | None,
+        owner: str | None = None,
     ) -> None:
         now = datetime.now(UTC)
+        totals: dict[str, object] = {"total": total, "passed": 0, "failed": 0}
+        if owner:
+            totals["owner"] = owner
         async with self._write, self.sessions() as session:
             session.add(
                 RunRow(
@@ -147,7 +165,7 @@ class Store:
                     git_sha=git_sha,
                     started_at=now,
                     finished_at=None,
-                    totals={"total": total, "passed": 0, "failed": 0},
+                    totals=totals,
                     triggered_by=triggered_by,
                 )
             )
@@ -155,14 +173,15 @@ class Store:
 
     async def claim_finish(self, run_id: str, status: str) -> bool:
         """Set the final status once. A second caller leaves the row alone."""
+        # One conditional UPDATE, so two processes sharing a Postgres store cannot both win.
         async with self._write, self.sessions() as session:
-            run = await session.get(RunRow, run_id)
-            if run is None or run.finished_at is not None:
-                return False
-            run.status = status
-            run.finished_at = datetime.now(UTC)
+            result = await session.execute(
+                update(RunRow)
+                .where(RunRow.id == run_id, RunRow.finished_at.is_(None))
+                .values(status=status, finished_at=datetime.now(UTC))
+            )
             await session.commit()
-            return True
+            return bool(getattr(result, "rowcount", 0))
 
     async def set_status(self, run_id: str, status: str, *, finished: bool = False) -> None:
         async with self._write, self.sessions() as session:

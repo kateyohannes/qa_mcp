@@ -8,6 +8,7 @@ from urllib.parse import unquote, urlsplit
 import oracledb
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.health import Health, supervise
 from qa_mcp.watchers.ring import Ring
 
 
@@ -28,6 +29,7 @@ class OracleWatcher:
         self.name = name
         self.url = url
         self.ring = Ring()
+        self.health = Health(f"oracle:{name}")
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._seen = 0
@@ -37,7 +39,9 @@ class OracleWatcher:
             return
         self._seen = await asyncio.to_thread(self._max_id)
         self._stop.clear()
-        self._task = asyncio.create_task(self._listen(), name=f"oracle-{self.name}")
+        self._task = asyncio.create_task(
+            supervise(self.health, self._listen, self._stop), name=f"oracle-{self.name}"
+        )
 
     async def arm(self, entities: list[str]) -> Cursor:
         await self.start()
@@ -65,8 +69,13 @@ class OracleWatcher:
             await asyncio.gather(task, return_exceptions=True)
 
     async def _listen(self) -> None:
+        marked = False
         while not self._stop.is_set():
-            rows = await asyncio.to_thread(self._fetch, self._seen)
+            rows = await asyncio.wait_for(asyncio.to_thread(self._fetch, self._seen), 15)
+            if not marked:
+                # Polling resumes from the last id seen: an outage loses nothing.
+                self.health.up(lost=False)
+                marked = True
             for row_id, entity, op, payload in rows:
                 self._seen = max(self._seen, row_id)
                 self.ring.append(

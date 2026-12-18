@@ -13,7 +13,7 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient
 
 from qa_mcp.config.load import load_scenario
-from qa_mcp.config.models import Environment, Scenario, ServiceMap
+from qa_mcp.config.models import ConsumeSpec, Environment, RouteSpec, Scenario, ServiceMap
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import _find
 from qa_mcp.paths import project_root, resolve_allowed, run_dir
@@ -140,7 +140,21 @@ async def execute_load(
     step_rows = [item for item in raw_steps if isinstance(item, dict)]
     steps = apply_baselines(step_rows, baselines, load.tolerance)
     lag = await _lag(environment)
-    sanity = await _sanity(load, environment)
+    drained: dict[str, Any] = {}
+    if load.sanity > 0:
+        drained = await drain(environment, parse_duration(load.sanity_drain))
+    if drained and not drained["drained"]:
+        sanity: dict[str, Any] = {
+            "ok": False,
+            "ran": 0,
+            "reason": f"consumer lag did not drain within {load.sanity_drain}: "
+            f"{drained['lag_after']}",
+            "drain": drained,
+        }
+    else:
+        sanity = await _sanity(load, environment)
+        if drained:
+            sanity["drain"] = drained
     picked = bottleneck(samples)
     summary = {
         "load_test": load.load_test,
@@ -303,18 +317,60 @@ def _gzip(path: Path) -> None:
     path.unlink()
 
 
+def flow_groups(service_map: ServiceMap | None) -> list[tuple[str, str]]:
+    """(consumer group, topic) for every Kafka `on_consume` entry on the service map."""
+    if service_map is None:
+        return []
+    brokers: dict[str, str] = {}
+    for entry in service_map.services.values():
+        specs: list[RouteSpec | ConsumeSpec] = [*entry.routes.values(), *entry.on_consume.values()]
+        for spec in specs:
+            for publish in spec.publishes:
+                brokers.setdefault(publish.topic, publish.broker)
+    pairs: list[tuple[str, str]] = []
+    for entry in service_map.services.values():
+        for topic, consume in entry.on_consume.items():
+            if brokers.get(topic, "kafka") == "kafka":
+                pairs.append((consume.group, topic))
+    return sorted(set(pairs))
+
+
 async def _lag(environment: Environment) -> dict[str, int | None]:
     kafka = next(
         (item.url for item in environment.connections.values() if item.kind == "kafka"),
         None,
     )
-    if kafka is None:
+    pairs = flow_groups(_map_or_none(environment))
+    if kafka is None or not pairs:
         return {}
     brokers = kafka.removeprefix("kafka://")
-    try:
-        return {"payment-svc": await _group_lag(brokers, "payment-svc", "order.created")}
-    except Exception:
-        return {"payment-svc": None}
+    found: dict[str, int | None] = {}
+    for group, topic in pairs:
+        key = group if len({g for g, _ in pairs if g == group}) == 1 else f"{group}:{topic}"
+        try:
+            found[key] = await _group_lag(brokers, group, topic)
+        except Exception:
+            found[key] = None
+    return found
+
+
+async def drain(
+    environment: Environment, timeout_s: float, interval: float = 1.0
+) -> dict[str, Any]:
+    """Wait until every flow consumer group has caught up (lag 0) or the timeout passes."""
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    before = await _lag(environment)
+    lag = before
+    while any(value for value in lag.values()) and loop.time() - started < timeout_s:
+        await asyncio.sleep(interval)
+        lag = await _lag(environment)
+    return {
+        "drained": not any(value for value in lag.values()),
+        "waited_s": round(loop.time() - started, 1),
+        "lag_before": before,
+        "lag_after": lag,
+    }
 
 
 async def _group_lag(brokers: str, group: str, topic: str) -> int:
