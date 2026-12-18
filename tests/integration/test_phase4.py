@@ -75,4 +75,3 @@ async def test_payment_down_is_one_group(tmp_path: Path) -> None:
         assert any("payment-svc" in flow for flow in evidence["related_flow"])
     finally:
         await _recreate(None)
-

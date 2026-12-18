@@ -65,10 +65,7 @@ async def test_thousand_scenarios_across_workers() -> None:
     ]
     await asyncio.wait_for(
         asyncio.gather(
-            *[
-                serve(handle, concurrency=50, queue=worker, stop=stop)
-                for worker in workers
-            ]
+            *[serve(handle, concurrency=50, queue=worker, stop=stop) for worker in workers]
         ),
         timeout=60,
     )

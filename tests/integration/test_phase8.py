@@ -84,9 +84,7 @@ async def _buy() -> int:
 
 async def test_schemathesis_finds_negative_qty_500() -> None:
     _seed([42], available=5000)
-    result = await run_schemathesis(
-        "order-svc", ENV, max_examples=15, checks="all", path="/orders"
-    )
+    result = await run_schemathesis("order-svc", ENV, max_examples=15, checks="all", path="/orders")
     blob = " ".join(item["detail"] + item.get("curl", "") for item in result["failures"])
     assert result["ok"] is False
     assert "500" in blob

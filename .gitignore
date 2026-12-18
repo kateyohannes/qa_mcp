@@ -4,7 +4,7 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 .env
-reports/
+/reports/
 *.db
 *.egg-info/
 dist/

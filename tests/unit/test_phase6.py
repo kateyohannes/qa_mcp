@@ -66,9 +66,7 @@ def test_classification_table(tmp_path: Path) -> None:
 
     library = classify_range(repo, service_map, commits["base"], commits["library"])
     touched = {
-        item["service"]
-        for item in library
-        if "libs/kafka-client/Client.java" in item["touched"]
+        item["service"] for item in library if "libs/kafka-client/Client.java" in item["touched"]
     }
     assert touched == {"order-svc", "payment-svc"}
 
@@ -201,6 +199,4 @@ def _event(payload: dict[str, object]) -> ChangeEvent:
 def _log(repo: Path) -> str:
     import subprocess
 
-    return subprocess.check_output(
-        ["git", "-C", str(repo), "log", "-1", "--format=%s"], text=True
-    )
+    return subprocess.check_output(["git", "-C", str(repo), "log", "-1", "--format=%s"], text=True)

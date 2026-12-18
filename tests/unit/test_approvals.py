@@ -73,9 +73,7 @@ async def test_inject_does_nothing_until_approved(
     preapprove("inject_failure", f"{env}:box:stop:1s")
     monkeypatch.setattr(
         "qa_mcp.ext.inject.subprocess.run",
-        lambda *_args, **_kwargs: __import__("subprocess").CompletedProcess(
-            ["docker"], 0, "", ""
-        ),
+        lambda *_args, **_kwargs: __import__("subprocess").CompletedProcess(["docker"], 0, "", ""),
     )
     monkeypatch.setattr("qa_mcp.ext.inject._arm_watchdog", lambda *_args: None)
     done = await inject_failure(str(env), "box", "stop", "1s")

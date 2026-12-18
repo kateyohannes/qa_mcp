@@ -127,9 +127,7 @@ async def _elicit(ctx: Any, pending: dict[str, Any]) -> str | dict[str, Any] | N
             str(result.data.code),
             "mcp-elicit",
         )
-        return await asyncio.to_thread(
-            consume_sync, str(pending["action"]), str(pending["target"])
-        )
+        return await asyncio.to_thread(consume_sync, str(pending["action"]), str(pending["target"]))
     except PermissionError:
         return None
 

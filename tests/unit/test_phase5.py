@@ -26,7 +26,7 @@ def test_k6_inspect_accepts_the_purchase_script(tmp_path: Path) -> None:
     assert "S3cr3t-Leak-Probe" not in script
     assert "__ENV.SECRET_API_PASS" in script
     assert "__ENV.BASE_ORDER_SVC" in script
-    assert "tags: { step: \"buy\" }" in script
+    assert 'tags: { step: "buy" }' in script
     path = tmp_path / "script.js"
     path.write_text(script, encoding="utf-8")
     completed = subprocess.run(["k6", "inspect", str(path)], capture_output=True, text=True)

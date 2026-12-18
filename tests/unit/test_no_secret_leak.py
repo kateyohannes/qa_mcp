@@ -123,9 +123,7 @@ body:
         env_path.read_text(encoding="utf-8") + "is_production: true\n",
         encoding="utf-8",
     )
-    outputs.append(
-        await inject_failure(str(prod), "testbed-payment-svc-1", "stop", "1s")
-    )
+    outputs.append(await inject_failure(str(prod), "testbed-payment-svc-1", "stop", "1s"))
 
     blob = json.dumps(outputs) + logs.getvalue()
     assert SECRET not in blob
