@@ -35,10 +35,11 @@ from qa_mcp.gitwatch.drift import check_drift as read_drift
 from qa_mcp.gitwatch.patch import apply_map_patch as commit_map_patch
 from qa_mcp.gitwatch.patch import propose_map_patch as store_map_patch
 from qa_mcp.gitwatch.review import get_changes_for_review as read_changes
+from qa_mcp.ids import validate_service
 from qa_mcp.infra.docker import docker_health as read_docker_health
 from qa_mcp.infra.docker import docker_logs as read_docker_logs
 from qa_mcp.infra.docker import docker_stats as read_docker_stats
-from qa_mcp.paths import reports_root
+from qa_mcp.paths import run_dir
 from qa_mcp.perf.runner import compare_saved, read_perf
 from qa_mcp.runner.scenario import execute_scenario
 from qa_mcp.secrets.guard import guarded
@@ -105,6 +106,7 @@ def check_secrets(env: str) -> dict[str, object]:
 @guarded
 def load_openapi(service: str, source: str) -> dict[str, Any]:
     """Load an OpenAPI document for a service. Returns the endpoint count and warnings."""
+    validate_service(service)
     return load_openapi_spec(service, source)
 
 
@@ -112,6 +114,7 @@ def load_openapi(service: str, source: str) -> dict[str, Any]:
 @guarded
 def list_endpoints(service: str, filter: str | None = None) -> dict[str, Any]:
     """List loaded endpoints as 'METHOD path — summary', capped at 200."""
+    validate_service(service)
     return list_endpoints_spec(service, filter)
 
 
@@ -119,6 +122,7 @@ def list_endpoints(service: str, filter: str | None = None) -> dict[str, Any]:
 @guarded
 def describe_endpoint(service: str, method: str, path: str) -> dict[str, Any]:
     """Describe one endpoint. Large schemas are truncated."""
+    validate_service(service)
     return describe_endpoint_spec(service, method, path)
 
 
@@ -191,7 +195,7 @@ async def report_summary(run_id: str) -> str:
 @mcp.resource("report://{run_id}/analysis")
 async def report_analysis(run_id: str) -> str:
     """The analysis markdown written for a run, when one has been saved."""
-    path = reports_root() / run_id / "analysis.md"
+    path = run_dir(run_id) / "analysis.md"
     if not path.is_file():
         return "No analysis has been written for this run."
     return path.read_text(encoding="utf-8")
@@ -238,6 +242,8 @@ async def get_failure_evidence(group_id: str, n: int = 1) -> dict[str, Any]:
 @guarded
 def get_service_map(service: str | None = None) -> dict[str, Any]:
     """Service map entries and the flows that mention them."""
+    if service is not None:
+        validate_service(service)
     return service_map_view(service)
 
 
@@ -315,6 +321,7 @@ def scan_repo(repo: str, path_glob: str | None = None) -> dict[str, Any]:
 @guarded
 def load_asyncapi(service: str, source: str) -> dict[str, Any]:
     """Load AsyncAPI channels and suggest publishes and consumes. Registers payload schemas."""
+    validate_service(service)
     return load_asyncapi_spec(service, source)
 
 
@@ -324,6 +331,8 @@ def get_changes_for_review(
     service: str = "all", map_path: str = "examples/service-map.yaml"
 ) -> dict[str, Any]:
     """Return classified changes since each service's last_analyzed_sha. Hunks are capped."""
+    if service != "all":
+        validate_service(service)
     return read_changes(service, map_path)
 
 
@@ -337,6 +346,7 @@ def propose_map_patch(
     sha: str = "",
 ) -> dict[str, Any]:
     """Validate a JSON Patch against the service map and store it. Does not apply it."""
+    validate_service(service)
     return store_map_patch(service, json_patch, rationale, map_path, sha)
 
 
@@ -489,6 +499,7 @@ async def run_schemathesis(
     path: str | None = None,
 ) -> dict[str, Any]:
     """Fuzz a service from its OpenAPI document. Failures use kind fuzz."""
+    validate_service(service)
     return await run_fuzz(service, env, max_examples, checks, path)
 
 
@@ -521,6 +532,7 @@ async def inject_failure(
 @guarded
 async def run_security_checks(service: str, env: str) -> dict[str, Any]:
     """Check missing auth, IDOR, mass assignment, and verbose errors."""
+    validate_service(service)
     return await run_security(service, env)
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import typer
 
 from qa_mcp.engine.runs import get_engine
-from qa_mcp.paths import reports_root
+from qa_mcp.paths import run_dir
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 
@@ -62,7 +62,7 @@ async def _run(
     except Exception as exc:
         typer.echo(str(exc), err=True)
         return 2
-    directory = reports_root() / started["run_id"]
+    directory = run_dir(started["run_id"])
     _copy(directory / "report.junit.xml", junit)
     _copy(directory / "report.html", html)
     typer.echo(

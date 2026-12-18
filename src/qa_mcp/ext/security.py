@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 
 from qa_mcp.config.load import load_environment
+from qa_mcp.ids import validate_service
 
 _LEAKED_FIELDS = ("role", "is_admin", "price")
 _VERBOSE = ("Traceback", "SELECT ")
@@ -12,6 +13,7 @@ _VERBOSE = ("Traceback", "SELECT ")
 
 async def run_security_checks(service: str, env: str, event_id: int = 42) -> dict[str, Any]:
     """Probe the demo order API with two users. Findings use kind `security`."""
+    validate_service(service)
     environment = load_environment(env)
     base = environment.base_urls[service].rstrip("/")
     findings: list[dict[str, str]] = []

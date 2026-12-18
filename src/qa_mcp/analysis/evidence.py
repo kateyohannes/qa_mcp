@@ -13,7 +13,7 @@ import yaml
 from qa_mcp.analysis.grouping import group_failures, normalize
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.infra.docker import docker_health, docker_logs
-from qa_mcp.paths import project_root, reports_root
+from qa_mcp.paths import evidence_file, group_index_file, project_root, reports_root, run_dir
 
 LOG_LIMIT = 50
 BODY_LIMIT = 4096
@@ -145,7 +145,8 @@ async def publish_run(
     run_id = str(run.get("id") or directory.name)
     for group in groups:
         group_id = str(group["group_id"])
-        (group_index / f"{group_id}.json").write_text(
+        group_index_file(group_id).parent.mkdir(parents=True, exist_ok=True)
+        group_index_file(group_id).write_text(
             json.dumps({"run_id": run_id, "group": group}),
             encoding="utf-8",
         )
@@ -234,7 +235,7 @@ def bound_evidence(
 
 
 def load_groups(run_id: str) -> list[dict[str, Any]]:
-    path = reports_root() / run_id / "groups.json"
+    path = run_dir(run_id) / "groups.json"
     if not path.is_file():
         return []
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -244,7 +245,7 @@ def load_groups(run_id: str) -> list[dict[str, Any]]:
 
 
 def load_evidence(run_id: str, evidence_id: str) -> dict[str, Any] | None:
-    path = reports_root() / run_id / "evidence" / f"{_safe(evidence_id)}.json"
+    path = evidence_file(run_id, evidence_id)
     if not path.is_file():
         return None
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -254,7 +255,7 @@ def load_evidence(run_id: str, evidence_id: str) -> dict[str, Any] | None:
 
 
 def load_group_index(group_id: str) -> dict[str, Any] | None:
-    path = reports_root() / "group-index" / f"{group_id}.json"
+    path = group_index_file(group_id)
     if not path.is_file():
         return None
     loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -277,7 +278,7 @@ def service_map_view(service: str | None = None) -> dict[str, Any]:
 
 
 def write_analysis(run_id: str, markdown: str) -> dict[str, str]:
-    directory = reports_root() / run_id
+    directory = run_dir(run_id)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / "analysis.md"
     path.write_text(markdown, encoding="utf-8")

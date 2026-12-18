@@ -17,7 +17,8 @@ from qa_mcp.config.load import load_environment, load_scenario
 from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.engine.queue import Job, JobQueue, queue_for
 from qa_mcp.engine.suite import SuiteSpec, expand_suite, load_suite, parse_duration
-from qa_mcp.paths import project_root, reports_root
+from qa_mcp.ids import validate_run_id
+from qa_mcp.paths import project_root, run_dir
 from qa_mcp.reports.render import summary_markdown, write_reports
 from qa_mcp.runner.models import ScenarioResult
 from qa_mcp.runner.scenario import execute_scenario
@@ -100,10 +101,11 @@ class Engine:
         return {"run_id": run_id}
 
     async def set_baseline(self, run_id: str, approved_by: str = "") -> dict[str, Any]:
+        validate_run_id(run_id)
         if not approved_by:
             raise PermissionError("set_baseline needs approved_by")
         await self._ensure()
-        path = reports_root() / run_id / "perf.json"
+        path = run_dir(run_id) / "perf.json"
         summary = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(summary, dict):
             raise ValueError(f"run {run_id} has no perf summary")
@@ -147,6 +149,7 @@ class Engine:
         await self._notify(run_id, final)
 
     async def wait(self, run_id: str) -> None:
+        validate_run_id(run_id)
         drive = self._drives.get(run_id)
         if drive is not None:
             with contextlib.suppress(asyncio.CancelledError):
@@ -158,6 +161,7 @@ class Engine:
         wait_seconds: float = 0,
         on_progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
+        validate_run_id(run_id)
         await self._ensure()
         snapshot = await self._snapshot(run_id)
         if on_progress is not None:
@@ -176,6 +180,7 @@ class Engine:
         return snapshot
 
     async def cancel(self, run_id: str) -> dict[str, Any]:
+        validate_run_id(run_id)
         await self._ensure()
         self._cancel.add(run_id)
         for task in list(self._tasks.get(run_id, ())):
@@ -184,6 +189,7 @@ class Engine:
         return {"run_id": run_id, "status": "cancelled"}
 
     async def report_payload(self, run_id: str) -> dict[str, Any]:
+        validate_run_id(run_id)
         await self._ensure()
         run = await self.store.get_run(run_id)
         pairs = await self._pairs(run_id)
@@ -429,7 +435,7 @@ class Engine:
     async def _write_reports(self, run_id: str) -> None:
         run = await self.store.get_run(run_id)
         pairs = await self._pairs(run_id)
-        directory = reports_root() / run_id
+        directory = run_dir(run_id)
         written = write_reports(directory, run, pairs)
         await publish_run(directory, run, pairs)
         for kind, path in written.items():
