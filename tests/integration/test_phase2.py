@@ -1,6 +1,7 @@
 """Phase 2 checks against the local test bed."""
 
 import asyncio
+import os
 import time
 from pathlib import Path
 
@@ -54,6 +55,7 @@ def _seed(ids: list[int], available: int = 100) -> None:
 
 
 def _copies(directory: Path, count: int) -> None:
+    os.environ["QA_MCP_SANDBOX_ROOTS"] = str(directory.resolve())
     source = (ROOT / "examples/scenarios/ticket_purchase.yaml").read_text(encoding="utf-8")
     scenarios = directory / "scenarios"
     scenarios.mkdir()
@@ -76,7 +78,7 @@ async def test_phase2_hundred(tmp_path: Path) -> None:
     engine = Engine(store)
     load_openapi("order-svc", "http://127.0.0.1:8001/openapi.json")
     load_openapi("payment-svc", "http://127.0.0.1:8002/openapi.json")
-    environment = load_environment(str(ROOT / "examples/environments/local.yaml"))
+    environment = load_environment("local")
     scenario = load_scenario(str(tmp_path / "scenarios/ticket_0.yaml"))
     started_one = time.perf_counter()
     one = await execute_scenario(scenario, environment, SecretResolver())
@@ -85,7 +87,7 @@ async def test_phase2_hundred(tmp_path: Path) -> None:
 
     started = await engine.start(
         str(tmp_path / "suite.yaml"),
-        str(ROOT / "examples/environments/local.yaml"),
+        "local",
         "test",
     )
     saw_partial = False
@@ -124,7 +126,7 @@ async def test_phase2_cancel(tmp_path: Path) -> None:
     engine = Engine(Store(f"sqlite+aiosqlite:///{tmp_path / 'qa.db'}"))
     started = await engine.start(
         str(tmp_path / "suite.yaml"),
-        str(ROOT / "examples/environments/local.yaml"),
+        "local",
         "test",
     )
     await asyncio.sleep(0.2)

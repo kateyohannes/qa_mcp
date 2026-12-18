@@ -2,9 +2,13 @@
 
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from qa_mcp.ids import validate_group_id, validate_run_id, validate_service
+import yaml
+
+from qa_mcp.ids import SERVICE, validate_group_id, validate_run_id, validate_service
 
 
 def project_root() -> Path:
@@ -50,14 +54,98 @@ def fuzz_file(service: str) -> Path:
     return _inside(directory, directory / f"{validate_service(service)}.json")
 
 
-def resolve_named_file(name: str, *relatives: str) -> Path:
+def sandbox_roots() -> list[Path]:
+    """Extra roots for tests. QA_MCP_SANDBOX_ROOTS is os.pathsep-separated."""
+    raw = os.environ.get("QA_MCP_SANDBOX_ROOTS", "")
+    return [Path(item).resolve() for item in raw.split(os.pathsep) if item.strip()]
+
+
+def _config_roots(*relatives: str) -> list[Path]:
+    allow_examples = os.environ.get("QA_MCP_ALLOW_EXAMPLES", "1") == "1"
+    roots: list[Path] = []
+    for relative in relatives:
+        parent = relative.split("{name}")[0].rstrip("/")
+        if parent.endswith(".yaml") or parent.endswith(".yml"):
+            parent = str(Path(parent).parent)
+        if not parent or parent == ".":
+            roots.append(project_root())
+            continue
+        if not allow_examples and "examples" in Path(parent).parts:
+            continue
+        roots.append(project_root() / parent)
+    return roots + sandbox_roots()
+
+
+def resolve_allowed(name: str, *relatives: str) -> Path:
+    """A config name, or a path that resolves inside one of the named roots."""
+    roots = _config_roots(*relatives)
+    if SERVICE.fullmatch(name) and "/" not in name and "\\" not in name:
+        for root in roots:
+            candidate = (root / f"{name}.yaml").resolve()
+            if candidate.is_file() and candidate.is_relative_to(root.resolve()):
+                return candidate
+        raise FileNotFoundError(name)
     candidate = Path(name)
-    if candidate.is_file():
-        return candidate
-    roots = (Path.cwd(), project_root())
+    if not candidate.is_absolute():
+        candidate = project_root() / candidate
+    resolved = candidate.resolve()
     for root in roots:
-        for relative in relatives:
-            path = root / relative.format(name=name)
-            if path.is_file():
-                return path
-    raise FileNotFoundError(name)
+        if resolved.is_relative_to(root.resolve()) and resolved.is_file():
+            return resolved
+    raise ValueError("path is outside the allowed roots")
+
+
+def resolve_named_file(name: str, *relatives: str) -> Path:
+    return resolve_allowed(name, *relatives)
+
+
+def allow_spec_source(source: str) -> None:
+    """OpenAPI and AsyncAPI sources are a configured base URL or a project file."""
+    parsed = urlsplit(source)
+    if parsed.scheme == "file" or source.startswith("file:"):
+        raise ValueError("spec source is not allowed")
+    if parsed.scheme in {"http", "https"}:
+        needle = (_host(parsed.hostname), parsed.port)
+        if needle not in _configured_origins():
+            raise ValueError("spec URL is not a configured base URL")
+        return
+    candidate = Path(source)
+    if not candidate.is_absolute():
+        candidate = project_root() / candidate
+    resolved = candidate.resolve()
+    allowed = [project_root(), *sandbox_roots()]
+    if not resolved.is_file() or not any(resolved.is_relative_to(root) for root in allowed):
+        raise ValueError("spec file is outside the project")
+
+
+def _host(hostname: str | None) -> str:
+    if hostname in {"localhost", "127.0.0.1"}:
+        return "localhost"
+    return hostname or ""
+
+
+def _configured_origins() -> set[tuple[str, int | None]]:
+    origins: set[tuple[str, int | None]] = set()
+    directories = [project_root() / "environments"]
+    if os.environ.get("QA_MCP_ALLOW_EXAMPLES", "1") == "1":
+        directories.append(project_root() / "examples" / "environments")
+    for directory in directories:
+        if directory.is_dir():
+            _origins_from(directory.glob("*.yaml"), origins)
+    for root in sandbox_roots():
+        if root.is_dir():
+            _origins_from(root.rglob("*.yaml"), origins)
+    return origins
+
+
+def _origins_from(paths: Iterable[Path], origins: set[tuple[str, int | None]]) -> None:
+    for path in paths:
+        if not path.is_file():
+            continue
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        urls = loaded.get("base_urls", {}) if isinstance(loaded, dict) else {}
+        if not isinstance(urls, dict):
+            continue
+        for url in urls.values():
+            parsed = urlsplit(str(url))
+            origins.add((_host(parsed.hostname), parsed.port))

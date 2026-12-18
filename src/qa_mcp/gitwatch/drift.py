@@ -9,15 +9,12 @@ from aiokafka import AIOKafkaConsumer
 from qa_mcp.config.load import load_environment
 from qa_mcp.config.models import Environment, ServiceMap
 from qa_mcp.discovery.introspect import container_exists
-from qa_mcp.paths import resolve_named_file
+from qa_mcp.paths import resolve_allowed
 
 
 async def check_drift(env: str, map_path: str | None = None) -> dict[str, Any]:
     environment = load_environment(env)
-    path = resolve_named_file(
-        map_path or "examples/service-map.yaml",
-        "examples/service-map.yaml",
-    )
+    path = resolve_allowed(map_path or "examples/service-map.yaml", "examples")
     service_map = ServiceMap.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     mismatches: list[dict[str, str]] = []
     for name, entry in service_map.services.items():

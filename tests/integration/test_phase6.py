@@ -1,5 +1,6 @@
 """Phase 6 drift and introspection against the test bed."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ async def test_drift_reports_a_deleted_topic(tmp_path: Path) -> None:
         await admin.delete_topics(["qa.drift.temp"])
     finally:
         await admin.close()
+    os.environ["QA_MCP_SANDBOX_ROOTS"] = os.fspath(tmp_path)
     path = tmp_path / "map.yaml"
     path.write_text(
         "schema_version: 1\nservices:\n  ghost:\n"

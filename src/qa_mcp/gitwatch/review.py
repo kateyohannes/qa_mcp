@@ -8,7 +8,7 @@ import yaml
 
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.gitwatch.classify import classify_range
-from qa_mcp.paths import project_root, resolve_named_file
+from qa_mcp.paths import project_root, resolve_allowed
 
 
 def get_changes_for_review(
@@ -16,7 +16,7 @@ def get_changes_for_review(
     map_path: str = "examples/service-map.yaml",
     target_sha: str = "HEAD",
 ) -> dict[str, Any]:
-    path = resolve_named_file(map_path, "examples/service-map.yaml")
+    path = resolve_allowed(map_path, "examples")
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     service_map = ServiceMap.model_validate(loaded)
     changes: list[dict[str, Any]] = []

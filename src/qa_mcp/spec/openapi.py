@@ -91,6 +91,9 @@ def load_openapi(service: str, source: str) -> dict[str, Any]:
     from qa_mcp.ops.metrics import SCHEMA_CACHE
 
     SCHEMA_CACHE.labels(result="miss").inc()
+    from qa_mcp.paths import allow_spec_source
+
+    allow_spec_source(source)
     document, warnings = _load_document(source)
     try:
         validate(document)

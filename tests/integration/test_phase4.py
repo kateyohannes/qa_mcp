@@ -54,7 +54,7 @@ async def test_payment_down_is_one_group(tmp_path: Path) -> None:
         load_openapi("payment-svc", "http://127.0.0.1:8002/openapi.json")
         started = await engine.start(
             str(tmp_path / "suite.yaml"),
-            str(ROOT / "examples/environments/local.yaml"),
+            "local",
             "test",
         )
         await engine.wait(started["run_id"])

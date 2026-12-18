@@ -17,7 +17,7 @@ from tests.integration.test_bug_matrix import BUGS, _wait_for_payment_group
 from tests.integration.test_phase2 import _seed, _wait_for_order
 
 ROOT = Path(__file__).resolve().parents[2]
-ENV = "examples/environments/local.yaml"
+ENV = "local"
 PAYMENT = "testbed-payment-svc-1"
 pytestmark = pytest.mark.integration
 

@@ -15,6 +15,9 @@ CHANNEL_SCHEMAS: dict[str, dict[str, Any]] = {}
 
 def load_asyncapi(service: str, source: str) -> dict[str, Any]:
     """Read channels, payload schemas, and publish/subscribe roles. Registers schemas."""
+    from qa_mcp.paths import allow_spec_source
+
+    allow_spec_source(source)
     document = _read(source)
     if not isinstance(document, dict):
         raise ValueError("asyncapi document must be a mapping")

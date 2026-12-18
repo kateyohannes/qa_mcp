@@ -7,7 +7,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from qa_mcp.config.load import load_scenario
-from qa_mcp.paths import project_root, resolve_named_file
+from qa_mcp.paths import project_root, resolve_allowed
 
 
 class Selector(BaseModel):
@@ -43,7 +43,7 @@ def parse_duration(text: str) -> float:
 
 
 def load_suite(name: str) -> tuple[SuiteSpec, Path]:
-    path = resolve_named_file(name, "suites/{name}.yaml", "examples/suites/{name}.yaml")
+    path = resolve_allowed(name, "suites/{name}.yaml", "examples/suites/{name}.yaml")
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     return SuiteSpec.model_validate(loaded), path
 

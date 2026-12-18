@@ -16,7 +16,7 @@ from qa_mcp.config.load import load_scenario
 from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import _find
-from qa_mcp.paths import project_root, resolve_named_file, run_dir
+from qa_mcp.paths import project_root, resolve_allowed, run_dir
 from qa_mcp.perf.k6gen import render_script, secret_env_names, service_env
 from qa_mcp.perf.models import LoadTest
 from qa_mcp.perf.stats import bottleneck, sample_point
@@ -73,7 +73,7 @@ def _group_titles(run_id: str) -> set[str]:
 
 
 def load_load_test(name: str) -> LoadTest:
-    path = resolve_named_file(name, "load/{name}.yaml", "examples/load/{name}.yaml")
+    path = resolve_allowed(name, "load/{name}.yaml", "examples/load/{name}.yaml")
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     return LoadTest.model_validate(loaded)
 

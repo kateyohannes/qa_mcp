@@ -12,7 +12,7 @@ import jsonpatch
 import yaml
 
 from qa_mcp.config.validate import validate_service_map_text
-from qa_mcp.paths import project_root, reports_root
+from qa_mcp.paths import reports_root, resolve_allowed
 
 Pending = dict[str, Any]
 
@@ -100,13 +100,7 @@ def _ops(patch: str | list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _map_path(map_path: str) -> Path:
-    candidate = Path(map_path)
-    if candidate.is_file():
-        return candidate
-    found = project_root() / map_path
-    if found.is_file():
-        return found
-    raise FileNotFoundError(map_path)
+    return resolve_allowed(map_path, "examples")
 
 
 def _pending_dir() -> Path:

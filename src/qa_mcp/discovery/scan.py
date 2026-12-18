@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from qa_mcp.paths import project_root
+from qa_mcp.paths import project_root, sandbox_roots
 from qa_mcp.secrets.redact import REDACTOR
 
 _MAX_DEPTH = 6
@@ -16,7 +16,7 @@ _MAX_BYTES = 200_000
 
 
 def scan_repo(repo: str, path_glob: str | None = None) -> dict[str, Any]:
-    root = Path(repo).expanduser().resolve()
+    root = _repo_root(repo)
     if not root.is_dir():
         raise FileNotFoundError(repo)
     patterns = _patterns()
@@ -108,6 +108,44 @@ def _hits(
         if len(hits) >= limit:
             break
     return hits
+
+
+def _repo_root(repo: str) -> Path:
+    mapped = _mapped_repo(repo)
+    if mapped is not None:
+        return mapped
+    candidate = Path(repo).expanduser()
+    if not candidate.is_absolute():
+        candidate = project_root() / candidate
+    resolved = candidate.resolve()
+    for root in sandbox_roots():
+        if resolved.is_relative_to(root):
+            return resolved
+    raise ValueError("repo is not a service-map repos key")
+
+
+def _mapped_repo(name: str) -> Path | None:
+    if "/" in name or "\\" in name or name.startswith("."):
+        return None
+    path = project_root() / "examples" / "service-map.yaml"
+    if not path.is_file():
+        return None
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    repos = loaded.get("repos") if isinstance(loaded, dict) else None
+    if not isinstance(repos, dict) or name not in repos:
+        return None
+    entry = repos[name]
+    local = entry.get("local_path") if isinstance(entry, dict) else None
+    if not isinstance(local, str):
+        return None
+    candidate = Path(local).expanduser()
+    if not candidate.is_absolute():
+        candidate = project_root() / candidate
+    resolved = candidate.resolve()
+    allowed = [project_root(), *sandbox_roots()]
+    if not any(resolved.is_relative_to(root) for root in allowed):
+        raise ValueError("mapped repo is outside the project")
+    return resolved
 
 
 def _kind(line: str, patterns: dict[str, list[re.Pattern[str]]]) -> str | None:
