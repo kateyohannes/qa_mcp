@@ -12,7 +12,7 @@ uv add --dev respx
 ```
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ✅ done.** Code: `secrets/` (`resolver.py`, `redact.py`, `guard.py`), `spec/openapi.py`, `runner/step.py`, `runner/scenario.py`, `policy.py`, `ids.py`.
 

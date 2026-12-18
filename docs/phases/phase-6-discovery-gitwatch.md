@@ -12,14 +12,15 @@ uv add jsonpatch pyyaml pathspec
 ```
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ✅ done.** Code: `discovery/`, `gitwatch/` (classify, review, patch, drift), `spec/asyncapi.py`, `approvals.py`, `config/classifier_rules.yaml`, `config/wiring_patterns.yaml`.
 
 Where the code differs: pathspec uses the `gitignore` style. `git fetch` is best-effort. Container drift uses substring match. On the fixture repo, 5 of 6 commits are skipped or auto-handled.
 
 - ✅ B1 fixed (`1b7e45f`): `apply_map_patch(patch_id)` takes no approval arguments. It needs a pending approval completed by `qa-mcp-cli approve <id>` (TTY-only).
-  - The approval `code` is returned in the tool result, so the AI sees it. The real gate is the TTY check plus the Claude Code deny rule for `Bash(qa-mcp-cli approve:*)` (**human setup task**).
+  - ✅ Since `070185d`, the approval `code` isn't in tool results. `qa-mcp-cli pending` shows it on a terminal. The gate still needs the Claude Code deny rules for `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` (**human setup task**).
+  - Minor: `apply_map_patch("nope")` creates an approval request for a patch that doesn't exist. It should return "patch not found" first.
 - ✅ B4 fixed: `scan_repo` / `map_path` are restricted to allowlisted names and paths.
 - ⬜ Phase 9 extends the service map with structured `routes` / `on_consume` (journeys).
 

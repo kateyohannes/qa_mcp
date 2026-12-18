@@ -4,6 +4,11 @@
 > Still human: the 24-hour soak, three Jenkins nights, the real ticketing eval, the Claude Code deny rule, and the release tags.
 > Debezium Connect is the `cdc` profile. A purchase scenario does not yet assert `pg_cdc`, and there is no `@pytest.mark.oracle` test.
 >
+> **Progress at `070185d` (v0.2.0):** all items done except **B6 CDC end to end**. Remaining work:
+> register a Debezium Postgres connector in `seed.sh` (cdc profile), add an integration test that asserts `orders INSERT`
+> through a `cdc` connection, and add the Oracle Debezium connector config + an `oracle`-marked test. Also make
+> `apply_map_patch` fail fast for an unknown `patch_id`.
+>
 > Paste everything below the line into your coding agent (e.g. Claude Code) at the repo root,
 > or tell it: "Read and follow `docs/prompts/fix-code-audit-blockers.md`."
 

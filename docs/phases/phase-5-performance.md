@@ -9,7 +9,7 @@ Docker stats show where the bottleneck is, and baselines catch regressions.
 Install k6 on the host and in the CI image (`brew install k6` / the official Docker image `grafana/k6`).
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ✅ done (ramp profile only inspected).** Code: `perf/k6gen.py`, `perf/runner.py`, `perf/stats.py`, `perf/summary.py`, `load/`.
 

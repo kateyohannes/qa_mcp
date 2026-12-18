@@ -155,9 +155,9 @@ Found and fixed along the way: `.gitignore` `reports/` also ignored `src/qa_mcp/
 | B2 policy for every tool | ✅ (registry test `tests/unit/test_policy.py`) | `7318c8a` |
 | B1 human approvals | ✅, see the note below | `1b7e45f` |
 | B5 one job stream | ✅ two external workers, 50 scenarios, reclaim | `33d09e7` plus `tests/integration/test_external_workers.py` |
-| H2 lint/format | ⚠️ 1 file still unformatted | `71d6ff4` |
+| H2 lint/format | ✅ (clean at `070185d`) | `71d6ff4`, `070185d` |
 | B7 generic security/fuzz | ✅ config-driven; demo values live in `examples/environments/local.yaml` | this change |
-| B6 CDC + NATS consumed_by | ✅ `cdc` watcher and JetStream ack check. Debezium Connect is the `cdc` compose profile. `oracle_poll` stays the dev fallback | this change |
+| B6 CDC + NATS consumed_by | ⚠️ **partial** (see the revalidation at `070185d`): `cdc` watcher and JetStream ack check. Debezium Connect is the `cdc` compose profile. `oracle_poll` stays the dev fallback | this change |
 | H3 reports retention | ✅ `qa-mcp-cli prune` | this change |
 | H4 version 0.2.0 | ✅ `CHANGELOG.md` | this change |
 
@@ -165,3 +165,28 @@ Found and fixed along the way: `.gitignore` `reports/` also ignored `src/qa_mcp/
 
 ### Still human work
 The real ticketing eval, the 24-hour soak, three Jenkins nights, the deny rules above, and the release tags are not done. The two-worker 50-scenario reclaim test is still not part of the automated suite. Version 0.2.0 is not a v1.0 tag.
+
+---
+
+## 2026-12-17: revalidation at `070185d` (v0.2.0)
+
+Clean `git archive HEAD` checkout.
+
+| Check | Result |
+|---|---|
+| Unit tests (no Redis, no k6) | **173 passed, 10 skipped** (same legitimate skips as before) |
+| ruff check / format | clean / clean (126 files) |
+| mypy strict | clean (80 files) |
+| Integration tests | not run in audit (no Docker). New: `test_external_workers.py`, JetStream ack test in `test_gaps.py` |
+| Probe: approval tools | `set_baseline` / `apply_map_patch` return `approval_required` **without** `code` ✅ |
+| Probe: B7 | no hardcoded `/orders`, `/auth/login`, `alice`/`bob` in `ext/security.py` / `ext/fuzz.py` ✅ |
+| Probe: prune | protects baselines, queued/running runs and pending map patches ✅ |
+
+### Corrections to the table above
+- **B6 is partial, not ✅.** NATS JetStream `consumed_by` is done and integration-tested. CDC: the `CdcWatcher` + Debezium envelope parsing are unit-tested, and Kafka Connect is in the `cdc` profile. **But** no connector is registered (`seed.sh` doesn't do it), no integration test proves a DB change flows through Debezium → `cdc` → an assertion, and there's no Oracle Debezium connector config. For the CBE Oracle stack, this is the remaining gap.
+- Minor: `apply_map_patch` with an unknown `patch_id` creates an approval request instead of failing fast.
+
+### Verdict at `070185d`
+- **Ready** as v0.2.0 for use on the **test bed and non-production environments**, operated by a person: all safety blockers (B1–B5, B7) are fixed and unit-verified.
+- **Not yet v1.0 / production-grade:** B6 CDC isn't proven end to end, the integration suite hasn't been re-run in an audit, and the human tasks are open (deny rules, real-flow eval, 24h soak, 3 Jenkins nights, tags).
+- **Phase 9 (journeys) can start.**

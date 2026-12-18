@@ -11,7 +11,7 @@ uv add uvloop orjson prometheus-client asyncpg
 ```
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ⚠️ code done, operational checks open.** Code: `engine/redis_queue.py` (stream `qa:jobs`), `engine/worker.py`, `policy.py`, `approvals.py`, `isolation.py`, `analysis/flaky.py`, `ops/metrics.py`, `ops/soak.py`, `deploy/`.
 

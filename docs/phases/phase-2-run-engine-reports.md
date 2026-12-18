@@ -10,14 +10,14 @@ uv add aiosqlite "sqlalchemy[asyncio]" junit-xml typer
 ```
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ✅ done.** Code: `engine/runs.py`, `engine/suite.py`, `engine/queue.py`, `engine/redis_queue.py`, `store/db.py`, `reports/render.py`, `cli.py`.
 
 Where the code differs: **the default queue is Redis Streams** (`QA_MCP_QUEUE=memory` for in-process). JUnit XSD isn't vendored. `sqlalchemy[asyncio]` (greenlet) is required. `Context` = `mcp.server.mcpserver.Context`.
 
 - ✅ B3 fixed (`f194538`): `ids.py` + `paths.run_dir`. Verified: `write_report("../../pwn")` and `get_perf_summary("/etc/passwd")` → `invalid run_id`, and no files are created outside the reports root.
-- ⬜ Open: **H3** `reports/` retention (`qa-mcp-cli prune`) not built.
+- ✅ H3 fixed (`070185d`): `qa-mcp-cli prune` keeps baselined, running and pending-patch runs, and rotates `audit.jsonl`.
 
 ---
 

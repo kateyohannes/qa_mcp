@@ -15,7 +15,7 @@ uv add "psycopg[binary]" psycopg2-binary motor aiokafka nats-py "redis>=5" aiodo
 Run the psycopg2 stream in a dedicated thread that feeds an asyncio queue.
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ✅ done, with gaps.** Code: `watchers/` (postgres, mongo, kafka, nats, redis, mysql, oracle, rabbit, debezium, hub, ring), `runner/side_effects.py`, `infra/docker.py`.
 
@@ -27,7 +27,7 @@ Where the code differs from this guide (the code is correct):
 - aiokafka 0.15 `describe_consumer_groups` → members are on `response.groups[0]`.
 
 Open (see [fix prompt](../prompts/fix-code-audit-blockers.md) and [Phase 9](phase-9-journeys.md)):
-- ✅ **B6**: a `cdc` connection reads Debezium envelopes from Kafka. NATS expectations with `stream` and `consumed_by` use JetStream `consumer_info`. `oracle_poll` remains the trigger-table fallback and `validate_service_map` warns when it is used. Debezium Connect is the `cdc` compose profile. The Oracle image stays in the default test bed; there is no separate `oracle` profile and no `@pytest.mark.oracle` purchase test yet.
+- ⚠️ **B6 (partial)**: a `cdc` connection reads Debezium envelopes from Kafka. NATS expectations with `stream` and `consumed_by` use JetStream `consumer_info`. `oracle_poll` remains the trigger-table fallback and `validate_service_map` warns when it is used. Debezium Connect is the `cdc` compose profile. The Oracle image stays in the default test bed; there is no separate `oracle` profile and no `@pytest.mark.oracle` purchase test yet. **Not yet proven end to end:** no Debezium connector is registered by `seed.sh`, and no integration test asserts a DB change through a `cdc` connection (only `CdcWatcher` unit tests exist). No Oracle Debezium connector config exists yet.
 - ⬜ Correlation: `_narrow()` falls back to untraced events, which can give false passes under concurrency (Phase 9 fixes this for journeys)
 - ⬜ Multi-hop journeys must be written by hand (Phase 9)
 

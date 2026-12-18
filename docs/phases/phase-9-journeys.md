@@ -12,7 +12,7 @@ Each notification-svc bug switch fails **exactly** the right hop, and later hops
 Background and gap analysis: [10-journey-testing.md](../10-journey-testing.md).
 **Prerequisites:** B2 (policy), B3 (ids/paths) and B4 (allowlists) are ✅ fixed as of `71d6ff4`, so Phase 9 can start. B6/B7 are independent of it.
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ⬜ not started.** Today, multi-hop checks must be written by hand in `expect`. `service-map.flows`
 are free-text strings used only in analysis.

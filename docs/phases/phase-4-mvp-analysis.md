@@ -7,7 +7,7 @@ find root causes from prepared evidence. **This phase is the MVP.**
 failing service and the likely cause.
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ⚠️ done on the demo; real flow not done.** Code: `analysis/evidence.py`, `analysis/grouping.py`, `analysis/flaky.py`, prompts in `server.py`. Eval: `docs/evals/phase-4.md`.
 

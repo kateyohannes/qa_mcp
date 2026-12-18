@@ -4,7 +4,7 @@ These modules are independent. Each follows the same pattern: **build → test a
 with a known defect → confirm in Claude**. Do them in whatever order the real systems need.
 
 
-## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
+## Implementation status (revalidated at `070185d`, 2026-12-17)
 
 **Status: ✅ done.** Code: `ext/fuzz.py`, `ext/contracts.py`, `ext/inject.py`, `ext/security.py`, `ext/notify.py`, `watchers/mysql.py`, `watchers/rabbit.py`.
 
