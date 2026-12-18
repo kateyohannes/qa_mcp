@@ -16,8 +16,10 @@ from qa_mcp.runner.side_effects import entity_is
 from qa_mcp.watchers.base import ChangeEvent
 from qa_mcp.watchers.kafka import is_consumed
 
-Status = Literal["pending", "passed", "failed", "timeout", "skipped", "not_applicable"]
-TERMINAL = {"passed", "failed", "timeout", "skipped", "not_applicable"}
+Status = Literal[
+    "pending", "passed", "failed", "timeout", "skipped", "not_applicable", "still_running"
+]
+TERMINAL = {"passed", "failed", "timeout", "skipped", "not_applicable", "still_running"}
 
 
 class HopResult(BaseModel):
@@ -72,8 +74,12 @@ class JourneyEvaluator:
         self._message: dict[str, ChangeEvent] = {}
         self._passed_at: dict[str, float] = {}
 
-    def groups(self) -> set[str]:
-        return {hop.consume.group for hop in self.plan.hops if hop.consume is not None}
+    def groups(self, broker: str | None = None) -> set[str]:
+        return {
+            hop.consume.group
+            for hop in self.plan.hops
+            if hop.consume is not None and (broker is None or hop.broker == broker)
+        }
 
     def done(self) -> bool:
         return all(result.status in TERMINAL for result in self.results.values())
@@ -98,7 +104,7 @@ class JourneyEvaluator:
             start = self.started
             if hop.parent is not None:
                 parent = self.results[hop.parent]
-                if parent.status in {"failed", "timeout", "skipped"}:
+                if parent.status in {"failed", "timeout", "skipped", "still_running"}:
                     result.status = "skipped"
                     result.detail = f"{parent.label} {parent.status}"
                     continue
@@ -134,6 +140,21 @@ class JourneyEvaluator:
                     )
         return self.done()
 
+    def stop_at_cap(self, cap: str) -> None:
+        """The journey's overall cap was reached: hops that were actively waiting become
+        `still_running`; hops that never started are skipped because of them."""
+        for hop in self.plan.hops:
+            result = self.results[hop.id]
+            if result.status != "pending":
+                continue
+            parent = self.results[hop.parent] if hop.parent is not None else None
+            if parent is None or parent.status == "passed":
+                result.status = "still_running"
+                result.detail = f"still waiting when the journey cap ({cap}) was reached"
+            else:
+                result.status = "skipped"
+                result.detail = f"{parent.label} {parent.status}"
+
     def summary(self) -> list[HopResult]:
         return [self.results[hop.id] for hop in self.plan.hops]
 
@@ -147,6 +168,17 @@ class JourneyEvaluator:
 
     def _scopes(self, hop: Hop) -> dict[str, object]:
         scopes = dict(self.base_scopes)
+        # $.row: the row written by the latest passed db hop at the same level (same parent),
+        # e.g. check that the published event carries what the service just stored.
+        for sibling in self.plan.hops:
+            if sibling.id == hop.id:
+                break
+            if (
+                sibling.parent == hop.parent
+                and sibling.kind == "db"
+                and self.results[sibling.id].status == "passed"
+            ):
+                scopes["row"] = self._payload.get(sibling.id)
         parent = hop.parent
         while parent is not None:
             ancestor = self.hops[parent]
@@ -163,7 +195,7 @@ class JourneyEvaluator:
         offsets: dict[str, dict[tuple[str, int], int]],
     ) -> _Outcome:
         if hop.kind == "consume":
-            return self._consume(hop, offsets)
+            return self._consume(hop, events, offsets)
         scopes = self._scopes(hop)
         if hop.write is not None:
             spec_key, spec_check = hop.write.key, hop.write.check
@@ -183,9 +215,15 @@ class JourneyEvaluator:
             pool = [
                 event
                 for event in events
-                if event.kind == "kafka" and event.entity == hop.publish.topic
+                if event.kind == hop.broker
+                and event.entity == hop.publish.topic
+                and event.op == "publish"
+                and (
+                    hop.broker != "rabbit"
+                    or (event.raw or {}).get("exchange") == hop.publish.exchange
+                )
             ]
-            what = f"message on {hop.publish.topic}"
+            what = f"{hop.broker} message on {hop.publish.topic}"
             count = None
         wanted: dict[str, object] = {}
         for column, expression in spec_key.items():
@@ -239,7 +277,12 @@ class JourneyEvaluator:
             message=chosen if hop.publish is not None else None,
         )
 
-    def _consume(self, hop: Hop, offsets: dict[str, dict[tuple[str, int], int]]) -> _Outcome:
+    def _consume(
+        self,
+        hop: Hop,
+        events: list[ChangeEvent],
+        offsets: dict[str, dict[tuple[str, int], int]],
+    ) -> _Outcome:
         assert hop.consume is not None and hop.parent is not None
         message = self._message.get(hop.parent)
         payload = self._payload.get(hop.parent)
@@ -251,6 +294,22 @@ class JourneyEvaluator:
             expected = resolve(expression, scopes, self.context, self.secret)
             if not same((payload or {}).get(field, MISSING), expected):
                 return _Outcome(status="not_applicable", detail=f"when {field} did not match")
+        from qa_mcp.journey.run import journey_dlq
+        from qa_mcp.runner.side_effects import dead_letter_hits
+
+        assert hop.topic is not None
+        destinations = journey_dlq(hop.broker, hop.topic, hop.consume.dlq)
+        dead = dead_letter_hits(hop.broker, destinations, events, self.trace_id, [message])
+        if dead:
+            return _Outcome(
+                status="failed",
+                detail=f"dead-lettered to {dead[0].entity}",
+                matched=[_identity(event) for event in dead[:3]],
+            )
+        if hop.broker == "nats":
+            return self._consume_nats(hop, message, events, payload)
+        if hop.broker == "rabbit":
+            return self._consume_rabbit(hop, message, events, payload)
         raw = message.raw or {}
         partition, offset = raw.get("partition"), raw.get("offset")
         if not isinstance(partition, int) or not isinstance(offset, int):
@@ -267,6 +326,62 @@ class JourneyEvaluator:
             else f"group {hop.consume.group} has no committed offset"
         )
         return _Outcome(status="wait", detail=detail)
+
+    def _consume_nats(
+        self,
+        hop: Hop,
+        message: ChangeEvent,
+        events: list[ChangeEvent],
+        payload: dict[str, object] | None,
+    ) -> _Outcome:
+        assert hop.consume is not None
+        raw = message.raw or {}
+        stream, seq = raw.get("stream"), raw.get("seq")
+        if not isinstance(seq, int) or not stream:
+            return _Outcome(
+                status="failed",
+                detail="NATS message has no JetStream stream/seq (set `stream` on the publish)",
+            )
+        current = next(
+            (
+                event
+                for event in events
+                if event.kind == "nats"
+                and (event.raw or {}).get("stream") == stream
+                and (event.raw or {}).get("seq") == seq
+            ),
+            message,
+        )
+        by = (current.raw or {}).get("consumed_by")
+        if isinstance(by, dict) and by.get(hop.consume.group) is True:
+            return _Outcome(
+                status="passed", matched=[_identity(current)], payload=payload, message=current
+            )
+        return _Outcome(
+            status="wait", detail=f"durable {hop.consume.group} has not acked {stream} seq {seq}"
+        )
+
+    def _consume_rabbit(
+        self,
+        hop: Hop,
+        message: ChangeEvent,
+        events: list[ChangeEvent],
+        payload: dict[str, object] | None,
+    ) -> _Outcome:
+        assert hop.consume is not None
+        acked = [
+            event
+            for event in events
+            if event.kind == "rabbit" and event.op == "ack" and event.entity == hop.consume.group
+        ]
+        if acked:
+            return _Outcome(
+                status="passed",
+                matched=[f"{hop.consume.group}:ack (queue-level, not message-specific)"],
+                payload=payload,
+                message=message,
+            )
+        return _Outcome(status="wait", detail=f"queue {hop.consume.group} ack count has not risen")
 
     def _correlated(self, event: ChangeEvent, wanted: dict[str, object]) -> bool:
         if self.trace_id and event.trace_id and event.trace_id != self.trace_id:

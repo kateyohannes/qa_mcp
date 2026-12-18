@@ -2,11 +2,26 @@
   "$defs": {
     "ConsumeSpec": {
       "additionalProperties": false,
-      "description": "What a service does when it consumes a topic. `group` must commit past the message.",
+      "description": "What a service does when it consumes a topic.\n\n`group` is the Kafka consumer group, the NATS JetStream durable, or the RabbitMQ queue.\n`dlq` lists dead-letter destinations (Kafka topics, NATS subjects, or RabbitMQ\n\"exchange/routing_key\"); default: `<topic>.dlq` on Kafka, none elsewhere.",
       "properties": {
         "group": {
           "title": "Group",
           "type": "string"
+        },
+        "dlq": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dlq"
         },
         "within": {
           "default": "15s",
@@ -72,11 +87,45 @@
     },
     "PublishSpec": {
       "additionalProperties": false,
-      "description": "A message this route or consumer must publish.",
+      "description": "A message this route or consumer must publish.\n\n`topic` is the Kafka topic, the NATS subject, or the RabbitMQ routing key (with `exchange`).",
       "properties": {
+        "broker": {
+          "default": "kafka",
+          "enum": [
+            "kafka",
+            "nats",
+            "rabbit"
+          ],
+          "title": "Broker",
+          "type": "string"
+        },
         "topic": {
           "title": "Topic",
           "type": "string"
+        },
+        "exchange": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exchange"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
         },
         "key": {
           "additionalProperties": {

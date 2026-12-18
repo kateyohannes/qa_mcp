@@ -231,3 +231,47 @@ docker compose -f testbed/docker-compose.yml exec -T oracle bash < testbed/oracl
 ```
 Unverified assumptions to watch: whether the Debezium 3.0 image already ships ojdbc (the `connect-oracle` Dockerfile adds
 ojdbc11 21.9.0.0 from Maven Central), and that `setup-logminer.sh` can restart the gvenzl container's database in place.
+
+---
+
+## 2026-12-17: Claude Code limitations lifted (uncommitted, on `e2e-journeys`)
+
+| Limitation | Change | Safety |
+|---|---|---|
+| Long runs needed polling | `Engine.wait_until_done`, tool `wait_for_run(run_id, timeout_seconds≤900)`, `start_run(..., wait_seconds)`. Progress notifications on every change + a 5s heartbeat. Summary returned when finished | `run_id` validated (ids test covers the new tool) |
+| Configs only from the qa_mcp folder | `QA_MCP_CONFIG_ROOTS`: environments, scenarios, suites, load and maps load from human-set roots. Relative paths resolve against them. Suites glob in them. `load_map(None)` prefers a root's `service-map.yaml` | set only through the server's environment. Roots must exist. `/` and `$HOME` refused. Paths outside the roots are still refused |
+| Redis needed even locally | `QA_MCP_QUEUE=auto` (default): Redis if it pings (re-probed every 30s), else in-process. External mode always Redis. `start_run` reports the queue used | unchanged |
+| Self-approval risk in Claude Code | `.claude/settings.json` ships deny rules for `qa-mcp-cli approve/pending` | the human still has to keep them |
+
+Verification: 228 unit tests passed (9 new in `tests/unit/test_claude_code_limits.py`), ruff and mypy clean.
+`tests/integration/test_gaps.py::test_default_queue_is_redis` still holds when Redis is running (auto → redis).
+
+---
+
+## 2026-12-17: external gap list (17 items), batch A fixed (uncommitted, on `e2e-journeys`)
+
+Source: a user-supplied review of qa-mcp's own gaps. Each claim was checked against the code first.
+
+| # | Gap | Verdict | Status |
+|---|---|---|---|
+| 1 | `qa_mcp.server:main` missing | **confirmed, breaking**: `uv run qa-mcp` could not start | ✅ fixed. `test_entrypoint.py` checks every project script. The server answers MCP `initialize` over stdio |
+| 2 | HTTP-only steps (no WS/SSE/TCP) | confirmed | ⬜ batch B |
+| 3 | journeys follow Kafka only | confirmed | ✅ `broker: kafka\|nats\|rabbit` on publishes; consumers inherit it; per-broker arming and consume checks |
+| 4 | dead-letter checks Kafka-shaped | confirmed | ✅ `dead_letter_hits` for Kafka topics, NATS subjects, RabbitMQ `exchange/routing_key`; journeys (`ConsumeSpec.dlq`) and expectations (`NatsExpect.dlq`, `RabbitExpect.dlq`) |
+| 5 | correlation fixed to `traceparent` | confirmed | ✅ `Environment.correlation`: extra request header, message headers, payload fields, DB columns. Effects carry `correlation: trace\|untraced` |
+| 6 | no Cassandra/ClickHouse/search/object-store watchers | confirmed | ⬜ batch B (generic HTTP/SQL probe) |
+| 7 | Postgres per-database CDC; Debezium unproven; Oracle poll is a fallback | confirmed | ⬜ batch B (multi-DB). Proof needs the test bed |
+| 8 | Redis exact keys only | confirmed | ✅ globs, hash `field`, `value`, `ttl_min/ttl_max`, `connection` |
+| 9 | RabbitMQ ack counter only | confirmed | ✅ `RabbitTapWatcher` (exclusive auto-delete tap queue; bodies, routing key, headers, correlation_id). Acks are still queue-level (labelled so) |
+| 10 | fuzz/security need prior config; no auth discovery; no OTP from mail/SMS | confirmed | ⬜ auth discovery in batch B. OTP-from-inbox **not planned** (use static test tokens in Vault) |
+| 11 | load tests skip the async path | confirmed | ⬜ batch B |
+| 12 | discovery doesn't propose routes/on_consume; `$.row` never filled | confirmed | ✅ `$.row` = row of the latest passed sibling db hop. ⬜ discovery proposals in batch B |
+| 13 | fixed 300s cap, cut-off hops shown as skipped | confirmed | ✅ `Step.journey_cap` (bounded by `QA_MCP_JOURNEY_MAX_CAP`, default 3600s). Waiting hops → `still_running` |
+| 14 | no multi-service driving by itself; no browser/mobile | partly by design | not planned: scenarios carry ids via `extract`, and the AI writes them. Use a Playwright MCP for browsers |
+| 15 | production read-only, approvals need a person | **intentional** | no change |
+| 16 | default execution runs workers in the MCP process | confirmed | ⬜ batch B (spawned local workers) |
+| 17 | live proof incomplete; a perf regression flags a co-moving step | confirmed | needs the test bed run. ⬜ regression attribution in batch B |
+
+New dependency: `aio-pika` (lock adds aio-pika 10.2.7, aiormq 7.2.6, pamqp 6.0.0; nothing else changed).
+Verification: **252 unit tests passed** (new: `test_entrypoint`, `test_correlation`, `test_brokers`,
+`test_redis_assertions`, journey cap/`$.row`), ruff and mypy clean, 53 integration tests collect (not run).

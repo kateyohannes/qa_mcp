@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(qa-mcp-cli approve:*)",
+      "Bash(qa-mcp-cli pending:*)",
+      "Bash(uv run qa-mcp-cli approve:*)",
+      "Bash(uv run qa-mcp-cli pending:*)"
+    ]
+  }
+}

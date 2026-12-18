@@ -15,11 +15,20 @@ def jetstream_consumed(ack_floor: int, seq: int) -> bool:
 
 
 def mark_consumed(
-    event: ChangeEvent, ack_floor: int, seq: int, pending: int | None = None
+    event: ChangeEvent,
+    ack_floor: int,
+    seq: int,
+    pending: int | None = None,
+    durable: str | None = None,
 ) -> ChangeEvent:
-    """Record whether a JetStream consumer has acked this sequence."""
+    """Record whether a JetStream consumer has acked this sequence (per durable when given)."""
     raw = dict(event.raw or {})
-    raw["consumed"] = jetstream_consumed(ack_floor, seq)
+    consumed = jetstream_consumed(ack_floor, seq)
+    raw["consumed"] = consumed
+    if durable is not None:
+        by = dict(raw.get("consumed_by") or {})  # type: ignore[call-overload]
+        by[durable] = consumed
+        raw["consumed_by"] = by
     raw["seq"] = seq
     if pending is not None:
         raw["num_pending"] = pending
@@ -67,7 +76,9 @@ class NatsWatcher:
                     continue
                 await client.subscribe(subject, cb=self._on_message)
                 self._subjects.add(subject)
-        self._consumers = list(consumers or [])
+        for pair in consumers or []:
+            if pair not in self._consumers:
+                self._consumers.append(pair)
         return Cursor(
             watcher=self.name,
             position={"seq": self.ring.seq, "entities": entities, "streams": named},
@@ -109,7 +120,7 @@ class NatsWatcher:
                         op="publish",
                         after=_payload(data),
                         ts=datetime.now(UTC),
-                        raw={"seq": seq, "stream": stream},
+                        raw={"seq": seq, "stream": stream, "headers": _headers(msg)},
                     )
                 )
 
@@ -129,7 +140,7 @@ class NatsWatcher:
                 seq = raw.get("seq")
                 if raw.get("stream") != stream or not isinstance(seq, int):
                     continue
-                mark_consumed(event, floor, seq, pending)
+                mark_consumed(event, floor, seq, pending, durable)
 
     async def close(self) -> None:
         client = self._client
@@ -147,6 +158,7 @@ class NatsWatcher:
                 op="publish",
                 after=_payload(data),
                 ts=datetime.now(UTC),
+                raw={"headers": _headers(msg)},
             )
         )
 
@@ -162,3 +174,10 @@ def _payload(data: str) -> dict[str, object]:
     if isinstance(loaded, dict):
         return {str(key): value for key, value in loaded.items()}
     return {"data": data}
+
+
+def _headers(msg: Any) -> dict[str, str]:
+    headers = getattr(msg, "headers", None) or getattr(msg, "header", None)
+    if not isinstance(headers, dict):
+        return {}
+    return {str(key): str(value)[:200] for key, value in list(headers.items())[:20]}

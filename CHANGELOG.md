@@ -7,6 +7,12 @@
 - CDC: the watcher uses manual partition assignment and picks up new Debezium topics. The Debezium Postgres connector is registered by `seed.sh` (cdc profile). Oracle LogMiner setup with the `oracle-cdc` profile.
 - Side effects: windows honour every `within` (NATS-only and CDC steps no longer stop at 2s). NATS `match` works. DLQ topics are configurable (`dlq:`) and matched by payload. CDC table names match unqualified tables. `strict_correlation` option.
 - `apply_map_patch` fails fast for unknown or invalid patch ids.
+- Fix: `qa-mcp` entry point (`qa_mcp.server:main`) was missing, so the server could not start from the script.
+- Journeys and expectations on NATS (per-durable JetStream acks) and RabbitMQ (tap queue for bodies, routing keys, headers). Dead-letter checks work on every broker.
+- Configurable correlation (`Environment.correlation`): extra request header, message headers, payload fields, DB columns. Matches are tagged `trace` or `untraced`.
+- Redis expectations: key globs, hash `field`, `value`, `ttl_min`/`ttl_max`, `connection` for multiple instances.
+- Journeys: `journey_cap` per step (hops cut off become `still_running`), and `$.row` for checking events against the row just written.
+- Claude Code: `wait_for_run` and `start_run(wait_seconds=...)` wait with progress and return the summary. `QA_MCP_CONFIG_ROOTS` loads environments, scenarios, suites, load profiles and service maps from your own folders. `QA_MCP_QUEUE=auto` (new default) falls back to the in-process queue when Redis is down. `.claude/settings.json` ships the approval deny rules.
 
 ## 0.2.0
 

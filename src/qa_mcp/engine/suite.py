@@ -50,7 +50,9 @@ def load_suite(name: str) -> tuple[SuiteSpec, Path]:
 
 def expand_suite(spec: SuiteSpec, suite_path: Path) -> list[Path]:
     """Return scenario files. Invalid scenarios raise before any run starts."""
-    roots = [suite_path.parent, project_root()]
+    from qa_mcp.paths import config_roots
+
+    roots = [suite_path.parent, project_root(), *config_roots()]
     found: dict[Path, Path] = {}
     for pattern in spec.include.paths:
         for root in roots:

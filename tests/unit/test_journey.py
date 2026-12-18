@@ -420,3 +420,50 @@ async def test_runner_follows_the_journey(
     else:
         assert statuses == {"skipped"}
         assert "request failed" in str(step.journey[0]["detail"])
+
+
+# -- #13 cap and $.row --------------------------------------------------------------------
+
+
+def test_cap_marks_waiting_hops_still_running_not_skipped() -> None:
+    evaluator = _evaluator()
+    events = [e for e in _healthy_events() if e.entity != "payments"]
+    evaluator.step(events, ALL_CONSUMED, now=1.0)
+    evaluator.stop_at_cap("5s")
+    status = _status(evaluator)
+    assert status["payment-svc writes pg_main.payments INSERT"] == "still_running"
+    assert status["payment-svc publishes payment.completed"] == "passed"
+    assert "journey cap (5s)" in next(h.detail for h in evaluator.summary() if h.id == "h4")
+
+
+def test_row_scope_checks_the_event_against_the_written_row() -> None:
+    services = {
+        "a": {
+            "routes": {
+                "POST /x": {
+                    "writes": [{"source": "s", "table": "orders", "key": {"id": "$.response.id"}}],
+                    "publishes": [
+                        {"topic": "t", "key": {"id": "$.row.id"}, "check": {"total": "$.row.total"}}
+                    ],
+                }
+            }
+        },
+    }
+    planned = plan(_map(services), "a", "POST /x")
+    row = _db("s", "orders", {"id": 3, "total": 90}, TRACE)
+
+    def run(total: int) -> list[str]:
+        evaluator = JourneyEvaluator(
+            planned,
+            trace_id=TRACE,
+            request={},
+            response={"id": 3},
+            context={},
+            secret=str,
+            started=0.0,
+        )
+        evaluator.step([row, _msg("t", {"id": 3, "total": total}, 0, TRACE)], {}, now=0.5)
+        return [h.status for h in evaluator.summary()]
+
+    assert run(90) == ["passed", "passed"]
+    assert run(91) == ["passed", "failed"]

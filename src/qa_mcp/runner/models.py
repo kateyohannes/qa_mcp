@@ -26,6 +26,8 @@ class EffectReport(BaseModel):
     met: bool
     matched: list[str] = Field(default_factory=list)
     near_misses: list[str] = Field(default_factory=list)
+    # "trace" | "untraced" | "": how the matches were tied to this step (see correlation_tag).
+    correlation: str = ""
 
 
 class RedactedRequest(BaseModel):

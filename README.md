@@ -10,6 +10,30 @@ for analysis.
 
 Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
 
+## Using with Claude Code
+
+```bash
+claude mcp add qa-mcp \
+  -e QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa:$HOME/Development/ticketing/qa" \
+  -- uv run --directory ~/Development/_personal_project/mcp/qa_mcp qa-mcp
+```
+
+- **`QA_MCP_CONFIG_ROOTS`** (optional, `:`-separated): your own QA folders, each with `environments/`, `scenarios/`,
+  `suites/`, `load/`, `maps/` or a `service-map.yaml`. qa-mcp loads them by name, next to its own `examples/`. Only you
+  set this, when registering the server. No tool can widen it. Your home folder or `/` is refused as too broad.
+- **Queue:** the default `QA_MCP_QUEUE=auto` uses Redis when it answers and otherwise runs jobs in-process, so no
+  Redis is needed for local use. Set `redis` or `memory` to force one. External `qa-worker`s always need Redis.
+- **Long runs:** `start_run(suite, env, wait_seconds=600)` or `wait_for_run(run_id)` wait with progress updates
+  (up to 900s per call) and return the summary when the run finishes. If `finished` is false, Claude calls
+  `wait_for_run` again. If your Claude Code cuts long tool calls short, lower `timeout_seconds` or raise its MCP
+  tool timeout (`MCP_TOOL_TIMEOUT`, in ms, when starting `claude`).
+- **Correlation:** if your services propagate their own id (e.g. `X-Correlation-Id`) instead of `traceparent`, set
+  `correlation:` in the environment (request header, message headers, payload fields, DB columns).
+- **Required:** keep the deny rules in [`.claude/settings.json`](.claude/settings.json) (or copy them to
+  `~/.claude/settings.json`). They stop the agent from running `qa-mcp-cli approve`/`pending` itself.
+- Check with `/mcp` inside Claude Code. Then try: *"plan the journey for POST /orders on order-svc"*,
+  *"run order_journey on local and analyze it"*, *"start the smoke suite on local and wait for it"*.
+
 ## Core idea
 
 The work is split into three phases, and the AI is **not** in the execution loop:
@@ -44,6 +68,8 @@ The work is split into three phases, and the AI is **not** in the execution loop
 | 08 | [Suggestions](docs/08-suggestions.md) | Design review: tracing, AsyncAPI, test data, baselines, failure testing, MVP scope |
 | 09 | [Build plan](docs/09-build-plan.md) | Overview of phases 0–8: stack, repo layout, tasks, acceptance checks |
 | 10 | [Journey testing](docs/10-journey-testing.md) | Multi-hop flow checks: current support, gaps, proposed dynamic journeys |
+| 11 | [Improvements](docs/11-improvements.md) | Prioritized next steps after the end-to-end fix |
+| 12 | [Requirements check](docs/12-requirements-check.md) | Original requirements vs. what is built, verified, or missing |
 | — | [Phase guides](docs/phases/README.md) | One detailed file per phase: how to build, test and confirm |
 | — | [Audit log](docs/AUDIT.md) | Documentation audits and the fixes applied |
 | — | [Start here](docs/START-HERE.md) | Prerequisites, pre-flight check, start decisions, next action |

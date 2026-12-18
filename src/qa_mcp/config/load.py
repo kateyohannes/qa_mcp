@@ -7,7 +7,7 @@ import yaml
 
 from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.ids import SERVICE
-from qa_mcp.paths import project_root, sandbox_roots
+from qa_mcp.paths import config_roots, project_root, sandbox_roots
 
 
 def load_environment(name: str) -> Environment:
@@ -16,6 +16,7 @@ def load_environment(name: str) -> Environment:
         directories = [project_root() / "environments"]
         if os.environ.get("QA_MCP_ALLOW_EXAMPLES", "1") == "1":
             directories.append(project_root() / "examples" / "environments")
+        directories.extend(base / "environments" for base in config_roots())
         for directory in directories:
             path = (directory / f"{name}.yaml").resolve()
             if path.is_file() and path.is_relative_to(directory.resolve()):

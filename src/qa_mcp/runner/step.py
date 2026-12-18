@@ -11,7 +11,7 @@ from jinja2 import StrictUndefined, UndefinedError
 from jinja2.sandbox import SandboxedEnvironment
 from jsonpath_ng.parser import parse as parse_jsonpath
 
-from qa_mcp.config.models import Step
+from qa_mcp.config.models import CorrelationConfig, Step
 from qa_mcp.runner.models import Failure, RedactedRequest, StepResult
 from qa_mcp.secrets.redact import REDACTOR
 from qa_mcp.spec.openapi import LoadedSpec
@@ -29,6 +29,7 @@ async def execute_step(
     spec: LoadedSpec | None,
     secret: Callable[[str], str],
     capture: dict[str, object] | None = None,
+    correlation: CorrelationConfig | None = None,
 ) -> StepResult:
     """`capture`, when given, receives the rendered request body and the parsed response
     (journeys resolve `$.request.*` / `$.response.*` from it). Not persisted."""
@@ -48,7 +49,9 @@ async def execute_step(
         method, path = _split_call(rendered_call)
         url = base_url.rstrip("/") + path
         headers = {key: _render(value, context, secret) for key, value in step.headers.items()}
-        headers["traceparent"] = traceparent
+        from qa_mcp.correlation import request_headers
+
+        headers.update(request_headers(correlation or CorrelationConfig(), trace_id, traceparent))
         body = _render_value(step.body, context, secret)
         request_kwargs: dict[str, Any] = {"headers": headers}
         if isinstance(body, (dict, list)):

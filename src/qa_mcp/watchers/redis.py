@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from urllib.parse import urlsplit
 
 from redis.asyncio import Redis
@@ -72,10 +73,29 @@ class RedisWatcher:
         for event in self.ring.since(seq):
             if event.ts > until:
                 continue
-            if entities and event.entity not in entities:
+            if entities and not any(_matches(event.entity, item) for item in entities):
                 continue
             found.append(event)
         return found
+
+    async def inspect(self, key: str, field: str | None = None) -> dict[str, object]:
+        """Current state of a key: type, value (string or one hash field), ttl in seconds
+        (-1 no expiry, -2 missing)."""
+        await self.start()
+        client = self._client
+        assert client is not None
+        kind = _text(await client.type(key))
+        value: object = None
+        if field is not None:
+            value = await client.hget(key, field)
+        elif kind == "string":
+            value = await client.get(key)
+        return {
+            "type": kind,
+            "value": _text(value) if value is not None else None,
+            "ttl": int(await client.ttl(key)),
+            "field": field,
+        }
 
     async def close(self) -> None:
         self._stop.set()
@@ -125,3 +145,10 @@ def _strings(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, str)]
+
+
+def _matches(key: str, pattern: str) -> bool:
+    """Exact key, or a Redis-style glob (`*`, `?`, `[...]`)."""
+    if any(char in pattern for char in "*?["):
+        return fnmatchcase(key, pattern)
+    return key == pattern

@@ -24,6 +24,9 @@ class Hop(BaseModel):
     publish: PublishSpec | None = None
     consume: ConsumeSpec | None = None
     topic: str | None = None
+    broker: str = "kafka"
+    exchange: str | None = None
+    stream: str | None = None
 
 
 class Plan(BaseModel):
@@ -100,7 +103,11 @@ def plan(service_map: ServiceMap, service: str, call: str, depth: int = 5) -> Pl
                 depth=level,
                 publish=publish,
                 topic=publish.topic,
-                label=f"{owner} publishes {publish.topic}",
+                broker=publish.broker,
+                exchange=publish.exchange,
+                stream=publish.stream,
+                label=f"{owner} publishes {publish.topic}"
+                + ("" if publish.broker == "kafka" else f" ({publish.broker})"),
             )
             for consumer, other in service_map.services.items():
                 spec = other.on_consume.get(publish.topic)
@@ -122,7 +129,11 @@ def plan(service_map: ServiceMap, service: str, call: str, depth: int = 5) -> Pl
                     depth=level + 1,
                     consume=spec,
                     topic=publish.topic,
-                    label=f"{consumer} consumes {publish.topic}",
+                    broker=publish.broker,
+                    exchange=publish.exchange,
+                    stream=publish.stream,
+                    label=f"{consumer} consumes {publish.topic}"
+                    + ("" if publish.broker == "kafka" else f" ({publish.broker})"),
                 )
                 expand(consumer, spec.writes, spec.publishes, got.id, level + 1, path | {edge})
 

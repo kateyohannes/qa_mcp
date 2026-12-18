@@ -18,3 +18,5 @@ def isolate_unit_environment(
     monkeypatch.setenv("QA_MCP_AUDIT", str(reports / "audit.jsonl"))
     monkeypatch.setenv("QA_MCP_ALLOW_EXAMPLES", "1")
     monkeypatch.setenv("QA_MCP_SANDBOX_ROOTS", str(tmp_path))
+    monkeypatch.delenv("QA_MCP_CONFIG_ROOTS", raising=False)
+    monkeypatch.delenv("QA_MCP_EXECUTION", raising=False)

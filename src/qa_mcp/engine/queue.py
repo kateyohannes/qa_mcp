@@ -1,4 +1,4 @@
-"""Job queue. The default is Redis Streams; QA_MCP_QUEUE=memory keeps the in-process queue."""
+"""Job queue. QA_MCP_QUEUE=auto (default) uses Redis Streams when reachable, else in-process."""
 
 import asyncio
 from dataclasses import dataclass
@@ -48,11 +48,51 @@ class InProcessQueue:
         return None
 
 
+_PROBE_TTL_S = 30.0
+_probes: dict[str, tuple[bool, float]] = {}
+
+
+def queue_mode() -> str:
+    """`redis` or `memory`.
+
+    QA_MCP_QUEUE=redis|memory forces a mode. The default `auto` uses Redis when it answers a
+    ping (re-checked every 30s) and falls back to the in-process queue otherwise. External
+    workers (QA_MCP_EXECUTION=external) always need Redis.
+    """
+    import os
+    import time
+
+    mode = os.environ.get("QA_MCP_QUEUE", "auto").strip().lower()
+    if mode in {"redis", "memory"}:
+        return mode
+    if os.environ.get("QA_MCP_EXECUTION", "embedded") == "external":
+        return "redis"
+    url = os.environ.get("QA_MCP_REDIS", "redis://localhost:6379/0")
+    cached = _probes.get(url)
+    now = time.monotonic()
+    if cached is None or now - cached[1] > _PROBE_TTL_S:
+        cached = (_redis_answers(url), now)
+        _probes[url] = cached
+    return "redis" if cached[0] else "memory"
+
+
+def _redis_answers(url: str) -> bool:
+    import redis
+
+    client = redis.Redis.from_url(url, socket_connect_timeout=0.3, socket_timeout=0.3)
+    try:
+        return bool(client.ping())
+    except Exception:
+        return False
+    finally:
+        client.close()
+
+
 def queue_for(run_id: str) -> JobQueue:
-    """Redis Streams unless QA_MCP_QUEUE=memory."""
+    """Redis Streams or the in-process queue, per queue_mode()."""
     import os
 
-    if os.environ.get("QA_MCP_QUEUE", "redis") == "memory":
+    if queue_mode() == "memory":
         return InProcessQueue()
     from qa_mcp.engine.redis_queue import RedisQueue
 

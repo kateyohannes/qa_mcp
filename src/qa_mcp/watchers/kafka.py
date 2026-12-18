@@ -148,7 +148,11 @@ def _event(source: str, tp: TopicPartition, message: Any) -> ChangeEvent:
         after=body,
         ts=datetime.now(UTC),
         trace_id=trace_from_headers(message.headers),
-        raw={"offset": int(message.offset), "partition": int(tp.partition)},
+        raw={
+            "offset": int(message.offset),
+            "partition": int(tp.partition),
+            "headers": _headers(message.headers),
+        },
     )
 
 
@@ -194,3 +198,13 @@ def _raw(event: ChangeEvent, key: str) -> int:
     raw = event.raw or {}
     value = raw.get(key)
     return int(value) if isinstance(value, int) else 0
+
+
+def _headers(headers: list[tuple[str, bytes]] | None) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for key, value in list(headers or [])[:20]:
+        if isinstance(value, bytes):
+            found[str(key)] = value.decode(errors="replace")[:200]
+        elif value is not None:
+            found[str(key)] = str(value)[:200]
+    return found

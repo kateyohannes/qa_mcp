@@ -42,7 +42,7 @@ details { margin: 0.5rem 0; }
 {% if step.journey %}
 <ol class="hops">
 {% for hop in step.journey %}
-{% set bad = hop.status in ['failed', 'timeout'] %}
+{% set bad = hop.status in ['failed', 'timeout', 'still_running'] %}
 <li class="{{ 'pass' if hop.status == 'passed' else ('fail' if bad else 'skip') }}">
 {{ '✅' if hop.status == 'passed' else ('❌' if bad else '⏭') }}
 {{ hop.label }} — {{ hop.status }}
@@ -119,7 +119,7 @@ def _hop_cases(scenario: str, step: dict[str, Any]) -> list[TestCase]:
         )
         status = hop.get("status")
         detail = str(hop.get("detail") or status)
-        if status in {"failed", "timeout"}:
+        if status in {"failed", "timeout", "still_running"}:
             case.add_failure_info(message=f"{status}: {detail}", output=detail)
         elif status in {"skipped", "not_applicable", "pending"}:
             case.add_skipped_info(message=f"{status}: {detail}")

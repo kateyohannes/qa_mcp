@@ -321,6 +321,13 @@
           "additionalProperties": true,
           "title": "Match",
           "type": "object"
+        },
+        "dlq": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Dlq",
+          "type": "array"
         }
       },
       "required": [
@@ -331,26 +338,77 @@
     },
     "RabbitExpect": {
       "additionalProperties": false,
+      "description": "`ack`: the queue's ack counter rose (queue-level, not message-specific).\n`publish`: a message with this routing key reached `exchange` (read through a tap queue,\nso the body, headers and correlation id can be matched).",
       "properties": {
         "queue": {
-          "title": "Queue",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queue"
         },
         "op": {
-          "const": "ack",
           "default": "ack",
+          "enum": [
+            "ack",
+            "publish"
+          ],
           "title": "Op",
           "type": "string"
+        },
+        "exchange": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exchange"
+        },
+        "routing_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Routing Key"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "within": {
+          "default": "12s",
+          "title": "Within",
+          "type": "string"
+        },
+        "dlq": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Dlq",
+          "type": "array"
         }
       },
-      "required": [
-        "queue"
-      ],
       "title": "RabbitExpect",
       "type": "object"
     },
     "RedisExpect": {
       "additionalProperties": false,
+      "description": "A Redis change. `key` may be a glob (`cart:*`). `field` reads a hash field; `value`\nis the expected value afterwards (of the key, or of `field`); `ttl_min`/`ttl_max` bound\nthe remaining TTL in seconds. `connection` picks one of several Redis connections.",
       "properties": {
         "key": {
           "title": "Key",
@@ -359,6 +417,64 @@
         "op": {
           "title": "Op",
           "type": "string"
+        },
+        "connection": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "value": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "ttl_min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Min"
+        },
+        "ttl_max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Max"
         }
       },
       "required": [
@@ -452,6 +568,11 @@
           },
           "title": "Journey Overrides",
           "type": "object"
+        },
+        "journey_cap": {
+          "default": "300s",
+          "title": "Journey Cap",
+          "type": "string"
         }
       },
       "required": [

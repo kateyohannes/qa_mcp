@@ -54,6 +54,27 @@ def fuzz_file(service: str) -> Path:
     return _inside(directory, directory / f"{validate_service(service)}.json")
 
 
+def config_roots() -> list[Path]:
+    """Extra project folders a person allowed when registering the server.
+
+    QA_MCP_CONFIG_ROOTS is os.pathsep-separated (":" on macOS/Linux). Each root may hold
+    environments/, scenarios/, suites/, load/, maps/ and a service-map.yaml. Tools never take
+    a root as an argument, so the agent cannot widen what qa-mcp reads.
+    """
+    raw = os.environ.get("QA_MCP_CONFIG_ROOTS", "")
+    roots: list[Path] = []
+    for item in raw.split(os.pathsep):
+        if not item.strip():
+            continue
+        path = Path(item.strip()).expanduser().resolve()
+        if not path.is_dir():
+            raise ValueError(f"QA_MCP_CONFIG_ROOTS entry {item!r} is not a directory")
+        if path == Path(path.anchor) or path == Path.home().resolve():
+            raise ValueError(f"QA_MCP_CONFIG_ROOTS entry {item!r} is too broad")
+        roots.append(path)
+    return roots
+
+
 def sandbox_roots() -> list[Path]:
     """Extra roots for tests. QA_MCP_SANDBOX_ROOTS is os.pathsep-separated."""
     raw = os.environ.get("QA_MCP_SANDBOX_ROOTS", "")
@@ -73,6 +94,17 @@ def _config_roots(*relatives: str) -> list[Path]:
         if not allow_examples and "examples" in Path(parent).parts:
             continue
         roots.append(project_root() / parent)
+    for base in config_roots():
+        for relative in relatives:
+            parent = relative.split("{name}")[0].rstrip("/")
+            if parent.endswith(".yaml") or parent.endswith(".yml"):
+                parent = str(Path(parent).parent)
+            if parent == "examples":
+                roots.extend([base / "maps", base])
+            elif not parent or parent == "." or parent.startswith("examples/"):
+                continue
+            else:
+                roots.append(base / parent)
     return roots + sandbox_roots()
 
 
@@ -85,13 +117,14 @@ def resolve_allowed(name: str, *relatives: str) -> Path:
             if candidate.is_file() and candidate.is_relative_to(root.resolve()):
                 return candidate
         raise FileNotFoundError(name)
-    candidate = Path(name)
-    if not candidate.is_absolute():
-        candidate = project_root() / candidate
-    resolved = candidate.resolve()
-    for root in roots:
-        if resolved.is_relative_to(root.resolve()) and resolved.is_file():
-            return resolved
+    given = Path(name)
+    bases = [project_root(), *config_roots()]
+    candidates = [given] if given.is_absolute() else [base / given for base in bases]
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        for root in roots:
+            if resolved.is_relative_to(root.resolve()) and resolved.is_file():
+                return resolved
     raise ValueError("path is outside the allowed roots")
 
 
@@ -113,7 +146,7 @@ def allow_spec_source(source: str) -> None:
     if not candidate.is_absolute():
         candidate = project_root() / candidate
     resolved = candidate.resolve()
-    allowed = [project_root(), *sandbox_roots()]
+    allowed = [project_root(), *config_roots(), *sandbox_roots()]
     if not resolved.is_file() or not any(resolved.is_relative_to(root) for root in allowed):
         raise ValueError("spec file is outside the project")
 
@@ -129,6 +162,7 @@ def _configured_origins() -> set[tuple[str, int | None]]:
     directories = [project_root() / "environments"]
     if os.environ.get("QA_MCP_ALLOW_EXAMPLES", "1") == "1":
         directories.append(project_root() / "examples" / "environments")
+    directories.extend(base / "environments" for base in config_roots())
     for directory in directories:
         if directory.is_dir():
             _origins_from(directory.glob("*.yaml"), origins)

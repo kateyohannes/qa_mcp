@@ -4,7 +4,7 @@ import asyncio
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -35,6 +35,7 @@ class Armed:
     since: float
     kafka: KafkaWatcher | None
     logs: list[LogExpect]
+    redis: dict[str, Any] = field(default_factory=dict)
 
 
 def has_side_effects(step: Step) -> bool:
@@ -77,20 +78,38 @@ async def arm_side_effects(
                 topics.append(item.topic)
                 topics.extend(dlq_topics(item))
             cursors.append((kafka, await kafka.arm(sorted(set(topics)))))
-        if step.expect.redis:
-            redis = await hub.open_redis(environment, resolver)
-            keys = [str(_render_value(item.key, context, secret)) for item in step.expect.redis]
+        redis_watchers: dict[str, Any] = {}
+        by_connection: dict[str | None, list[str]] = {}
+        for redis_item in step.expect.redis:
+            by_connection.setdefault(redis_item.connection, []).append(
+                str(_render_value(redis_item.key, context, secret))
+            )
+        for connection_name, keys in by_connection.items():
+            redis = await hub.open_redis(environment, resolver, connection_name)
+            redis_watchers[connection_name or redis.name] = redis
             cursors.append((redis, await redis.arm(keys)))
-        if step.expect.rabbit:
+        acks = [item.queue for item in step.expect.rabbit if item.op == "ack" and item.queue]
+        if acks:
             rabbit = await hub.open_rabbit(environment, resolver)
-            cursors.append((rabbit, await rabbit.arm([item.queue for item in step.expect.rabbit])))
+            cursors.append((rabbit, await rabbit.arm(acks)))
+        bindings: list[str] = []
+        for rabbit_item in step.expect.rabbit:
+            if rabbit_item.op == "publish":
+                bindings.append(f"{rabbit_item.exchange}/{rabbit_item.routing_key}")
+                bindings.extend(rabbit_item.dlq)
+        if bindings:
+            tap = await hub.open_rabbit_tap(environment, resolver)
+            cursors.append((tap, await tap.arm(sorted(set(bindings)))))
         if step.expect.nats:
             nats_watcher = await hub.open_nats(environment, resolver)
             cursors.append(
                 (
                     nats_watcher,
                     await nats_watcher.arm(
-                        [item.subject for item in step.expect.nats],
+                        sorted(
+                            {item.subject for item in step.expect.nats}
+                            | {dlq for item in step.expect.nats for dlq in item.dlq}
+                        ),
                         streams=[item.stream for item in step.expect.nats if item.stream],
                         consumers=[
                             (item.stream, item.consumed_by)
@@ -102,7 +121,13 @@ async def arm_side_effects(
             )
     except Exception as exc:
         raise RuntimeError(f"watcher arm failed: {exc}") from exc
-    return Armed(cursors=cursors, since=time.time(), kafka=kafka, logs=list(step.expect.logs))
+    return Armed(
+        cursors=cursors,
+        since=time.time(),
+        kafka=kafka,
+        logs=list(step.expect.logs),
+        redis=redis_watchers,
+    )
 
 
 async def collect_side_effects(
@@ -117,8 +142,11 @@ async def collect_side_effects(
     deadline = time.monotonic() + window
     quiet = 0
     reports: list[EffectReport] = []
+    from qa_mcp.correlation import apply as correlate
+
     while True:
-        events = await _events(armed)
+        events = correlate(await _events(armed), environment.correlation)
+        events = await _redis_state(armed, step, events, context, secret)
         offsets: dict[tuple[str, int], int] = {}
         if armed.kafka is not None:
             groups = {item.consumed_by for item in step.expect.kafka if item.consumed_by}
@@ -151,6 +179,45 @@ async def collect_side_effects(
     result.ok = not result.failures
 
 
+async def _redis_state(
+    armed: Armed,
+    step: Step,
+    events: list[ChangeEvent],
+    context: dict[str, Any],
+    secret: Callable[[str], str],
+) -> list[ChangeEvent]:
+    """For Redis expectations that check a value, hash field or TTL, read the key's current
+    state into the event (`after`) so evaluate() can compare it."""
+    wanted = [item for item in step.expect.redis if item.needs_state()]
+    if not wanted or not armed.redis:
+        return events
+    from qa_mcp.watchers.redis import _matches
+
+    out: list[ChangeEvent] = []
+    cache: dict[tuple[str, str, str | None], dict[str, object]] = {}
+    for event in events:
+        if event.kind != "redis":
+            out.append(event)
+            continue
+        state: dict[str, object] | None = None
+        for item in wanted:
+            pattern = str(_render_value(item.key, context, secret))
+            if not _matches(event.entity, pattern):
+                continue
+            watcher = armed.redis.get(item.connection or event.source)
+            if watcher is None:
+                continue
+            key = (event.source, event.entity, item.field)
+            if key not in cache:
+                try:
+                    cache[key] = await watcher.inspect(event.entity, item.field)
+                except Exception as exc:
+                    cache[key] = {"error": str(exc)[:200]}
+            state = {**(state or {}), **cache[key]}
+        out.append(event.model_copy(update={"after": state}) if state else event)
+    return out
+
+
 async def _events(armed: Armed) -> list[ChangeEvent]:
     now = datetime.now(UTC)
     found: list[ChangeEvent] = []
@@ -173,8 +240,7 @@ def collect_window(step: Step, environment: Environment) -> float:
             connection = environment.connections.get(item.source)
             if connection is not None and connection.kind == "cdc":
                 durations.append(10.0)
-    if step.expect.rabbit:
-        durations.append(12.0)
+    durations.extend(parse_duration(item.within) for item in step.expect.rabbit)
     return max(durations)
 
 
@@ -208,13 +274,54 @@ def evaluate(
     for kafka_expect in step.expect.kafka:
         report, originals = _kafka(kafka_expect, events, trace_id, context, secret, offsets, strict)
         reports.append(report)
-        reports.append(_dlq(kafka_expect, events, trace_id, originals))
+        reports.append(
+            dead_letter(
+                f"kafka {kafka_expect.topic} dlq",
+                "kafka",
+                dlq_topics(kafka_expect),
+                events,
+                trace_id,
+                originals,
+            )
+        )
     for redis_expect in step.expect.redis:
         reports.append(_redis(redis_expect, events, trace_id, context, secret, strict))
     for rabbit_expect in step.expect.rabbit:
-        reports.append(_rabbit(rabbit_expect, events))
+        if rabbit_expect.op == "publish":
+            report, originals = _rabbit_publish(
+                rabbit_expect, events, trace_id, context, secret, strict
+            )
+            reports.append(report)
+            if rabbit_expect.dlq:
+                reports.append(
+                    dead_letter(
+                        f"rabbit {rabbit_expect.exchange}/{rabbit_expect.routing_key} dlq",
+                        "rabbit",
+                        rabbit_expect.dlq,
+                        events,
+                        trace_id,
+                        originals,
+                    )
+                )
+        else:
+            reports.append(_rabbit(rabbit_expect, events))
     for nats_expect in step.expect.nats:
-        reports.append(_nats(nats_expect, events, trace_id, context, secret, strict))
+        report = _nats(nats_expect, events, trace_id, context, secret, strict)
+        reports.append(report)
+        if nats_expect.dlq:
+            originals = [
+                e for e in events if e.kind == "nats" and _identity(e) in set(report.matched)
+            ]
+            reports.append(
+                dead_letter(
+                    f"nats {nats_expect.subject} dlq",
+                    "nats",
+                    nats_expect.dlq,
+                    events,
+                    trace_id,
+                    originals,
+                )
+            )
     for log_expect in step.expect.logs:
         reports.append(_logs(log_expect, events))
     return reports
@@ -243,7 +350,7 @@ def _db(
         event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
     ]
     met = _count(matched, expect.count)
-    return _report(label, met, matched, [event for event in pool if event not in matched])
+    return _report(label, met, matched, [event for event in pool if event not in matched], trace_id)
 
 
 def _kafka(
@@ -272,28 +379,77 @@ def _kafka(
     met = False
     if matched:
         met = all(_message_consumed(event, offsets) for event in matched)
-    report = _report(label, met, matched, [event for event in pool if event not in matched])
+    report = _report(
+        label, met, matched, [event for event in pool if event not in matched], trace_id
+    )
     return report, matched
 
 
-def _dlq(
-    expect: KafkaExpect,
+def dead_letter_hits(
+    kind: str,
+    destinations: list[str],
+    events: list[ChangeEvent],
+    trace_id: str,
+    originals: list[ChangeEvent],
+) -> list[ChangeEvent]:
+    """Dead-lettered copies of our message on Kafka topics, NATS subjects, or RabbitMQ
+    "exchange/routing_key" destinations: same trace id, or the same payload."""
+    wanted = set(destinations)
+    payloads = [event.after for event in originals if event.after]
+    hits: list[ChangeEvent] = []
+    for event in events:
+        if event.kind != kind:
+            continue
+        where = event.entity
+        if kind == "rabbit":
+            where = f"{(event.raw or {}).get('exchange')}/{event.entity}"
+        if where not in wanted:
+            continue
+        if (trace_id and event.trace_id == trace_id) or (
+            event.after is not None and event.after in payloads
+        ):
+            hits.append(event)
+    return hits
+
+
+def dead_letter(
+    label: str,
+    kind: str,
+    destinations: list[str],
     events: list[ChangeEvent],
     trace_id: str,
     originals: list[ChangeEvent],
 ) -> EffectReport:
-    """A dead-lettered copy carries this step's trace_id or the same payload as our message."""
-    label = f"kafka {expect.topic} dlq"
-    topics = set(dlq_topics(expect))
-    pool = [event for event in events if event.kind == "kafka" and event.entity in topics]
-    payloads = [event.after for event in originals if event.after]
-    bad = [
-        event
-        for event in pool
-        if (trace_id and event.trace_id == trace_id)
-        or (event.after is not None and event.after in payloads)
-    ]
+    bad = dead_letter_hits(kind, destinations, events, trace_id, originals)
     return _report(label, not bad, bad, [])
+
+
+def _rabbit_publish(
+    expect: RabbitExpect,
+    events: list[ChangeEvent],
+    trace_id: str,
+    context: dict[str, Any],
+    secret: Callable[[str], str],
+    strict: bool,
+) -> tuple[EffectReport, list[ChangeEvent]]:
+    label = f"rabbit {expect.exchange}/{expect.routing_key} publish"
+    pool = [
+        event
+        for event in events
+        if event.kind == "rabbit"
+        and event.op == "publish"
+        and event.entity == expect.routing_key
+        and (event.raw or {}).get("exchange") == expect.exchange
+    ]
+    narrowed = _narrow(pool, trace_id, strict)
+    rendered = _render_value(expect.match, context, secret) if expect.match else {}
+    matched = [
+        event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
+    ]
+    report = _report(
+        label, bool(matched), matched, [event for event in pool if event not in matched], trace_id
+    )
+    return report, matched
 
 
 def _redis(
@@ -304,15 +460,50 @@ def _redis(
     secret: Callable[[str], str],
     strict: bool = False,
 ) -> EffectReport:
+    from qa_mcp.watchers.redis import _matches
+
     key = str(_render_value(expect.key, context, secret))
     label = f"redis {key} {expect.op}"
+    if expect.connection:
+        label = f"redis {expect.connection}:{key} {expect.op}"
+    if expect.field is not None:
+        label += f" field {expect.field}"
+    if expect.value is not None:
+        label += f" = {expect.value}"
+    if expect.ttl_min is not None or expect.ttl_max is not None:
+        low = "" if expect.ttl_min is None else str(expect.ttl_min)
+        high = "" if expect.ttl_max is None else str(expect.ttl_max)
+        label += f" ttl {low}..{high}"
     pool = [
         event
         for event in events
-        if event.kind == "redis" and event.entity == key and ops_match(expect.op, event.op)
+        if event.kind == "redis"
+        and _matches(event.entity, key)
+        and ops_match(expect.op, event.op)
+        and (expect.connection is None or event.source == expect.connection)
     ]
+    expected_value = (
+        _render_value(expect.value, context, secret) if expect.value is not None else None
+    )
+    pool = [event for event in pool if _redis_state_ok(expect, event, expected_value)]
     matched = _narrow(pool, trace_id, strict)
-    return _report(label, bool(matched), matched, [event for event in pool if event not in matched])
+    return _report(
+        label, bool(matched), matched, [event for event in pool if event not in matched], trace_id
+    )
+
+
+def _redis_state_ok(expect: RedisExpect, event: ChangeEvent, expected: object) -> bool:
+    if not expect.needs_state():
+        return True
+    state = event.after or {}
+    if expected is not None and not _values_equal(state.get("value"), expected):
+        return False
+    ttl = state.get("ttl")
+    if expect.ttl_min is not None and not (isinstance(ttl, int) and ttl >= expect.ttl_min):
+        return False
+    if expect.ttl_max is not None and not (isinstance(ttl, int) and 0 <= ttl <= expect.ttl_max):
+        return False
+    return not (expect.field is not None and state.get("value") is None)
 
 
 def _nats(
@@ -440,14 +631,29 @@ def _line(event: ChangeEvent) -> str:
 
 
 def _report(
-    label: str, met: bool, matched: list[ChangeEvent], near: list[ChangeEvent]
+    label: str,
+    met: bool,
+    matched: list[ChangeEvent],
+    near: list[ChangeEvent],
+    trace_id: str = "",
 ) -> EffectReport:
     return EffectReport(
         expectation=label,
         met=met,
         matched=[_identity(event) for event in matched[:20]],
         near_misses=[_identity(event) for event in near[:5]],
+        correlation=correlation_tag(matched, trace_id),
     )
+
+
+def correlation_tag(matched: list[ChangeEvent], trace_id: str) -> str:
+    """`trace`: every match carries this step's trace. `untraced`: at least one match was
+    accepted without a trace (only `match` fields tied it to this step). `""`: nothing matched."""
+    if not matched:
+        return ""
+    if trace_id and all(event.trace_id == trace_id for event in matched):
+        return "trace"
+    return "untraced"
 
 
 def _identity(event: ChangeEvent) -> str:

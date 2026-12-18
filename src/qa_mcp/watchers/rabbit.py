@@ -3,12 +3,14 @@
 import asyncio
 import base64
 import json
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
-from qa_mcp.watchers.base import ChangeEvent, Cursor
+from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
+from qa_mcp.watchers.ring import Ring
 
 
 class RabbitWatcher:
@@ -84,3 +86,96 @@ def _amqp(url: str) -> tuple[str, str, str, str]:
         parsed.hostname or "127.0.0.1",
         vhost,
     )
+
+
+class RabbitTapWatcher:
+    """Copies messages from exchanges into one exclusive, auto-delete queue owned by qa-mcp.
+
+    Real consumers keep their own queues and messages, so nothing is taken away from them. Each
+    copy becomes an event with the routing key as entity, the JSON body as fields, and the AMQP
+    headers plus correlation_id / message_id under raw["headers"] (see CorrelationConfig).
+    Bindings use "exchange/routing_key"; topic-exchange wildcards are allowed in the key.
+    """
+
+    def __init__(self, name: str = "rabbit", url: str = "") -> None:
+        self.name = name
+        self.url = url
+        self.ring = Ring()
+        self._connection: Any = None
+        self._channel: Any = None
+        self._queue: Any = None
+        self._bound: set[str] = set()
+
+    async def start(self) -> None:
+        if self._connection is not None or not self.url:
+            return
+        import aio_pika
+
+        self._connection = await aio_pika.connect_robust(self.url, timeout=5)
+        self._channel = await self._connection.channel()
+        self._queue = await self._channel.declare_queue(
+            "", exclusive=True, auto_delete=True, durable=False
+        )
+        await self._queue.consume(self._on_message, no_ack=True)
+
+    async def arm(self, entities: list[str]) -> Cursor:
+        await self.start()
+        if self._queue is not None:
+            for binding in entities:
+                if binding in self._bound:
+                    continue
+                exchange, _, routing_key = binding.partition("/")
+                await self._queue.bind(exchange, routing_key=routing_key)
+                self._bound.add(binding)
+        return Cursor(watcher=self.name, position={"seq": self.ring.seq, "bindings": entities})
+
+    async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
+        start = position_int(cursor.position, "seq")
+        return list(self.ring.since(start))
+
+    def accept(
+        self,
+        exchange: str,
+        routing_key: str,
+        body: bytes,
+        headers: dict[str, Any] | None = None,
+    ) -> ChangeEvent:
+        try:
+            loaded = json.loads(body)
+        except ValueError:
+            loaded = None
+        after: dict[str, object] = (
+            {str(k): v for k, v in loaded.items()}
+            if isinstance(loaded, dict)
+            else {"data": body.decode(errors="replace")[:500]}
+        )
+        return self.ring.append(
+            ChangeEvent(
+                source=self.name,
+                kind="rabbit",
+                entity=routing_key,
+                op="publish",
+                after=after,
+                ts=datetime.now(UTC),
+                raw={
+                    "exchange": exchange,
+                    "routing_key": routing_key,
+                    "headers": {str(k): str(v)[:200] for k, v in (headers or {}).items()},
+                },
+            )
+        )
+
+    async def _on_message(self, message: Any) -> None:
+        headers: dict[str, Any] = dict(message.headers or {})
+        if message.correlation_id:
+            headers["correlation_id"] = message.correlation_id
+        if message.message_id:
+            headers["message_id"] = message.message_id
+        self.accept(str(message.exchange), str(message.routing_key), bytes(message.body), headers)
+
+    async def close(self) -> None:
+        connection = self._connection
+        self._connection = self._channel = self._queue = None
+        self._bound.clear()
+        if connection is not None:
+            await connection.close()

@@ -24,7 +24,9 @@ Tests: `tests/unit/test_journey.py` (20), `tests/integration/test_journey.py` (6
 Where the code differs from this guide:
 - the bug switch is **`BUG_NOTIF_WRONG_DATA`** (writes `event_id + 1`), because the demo event has no user id. The check is `event_id: "$.event.event_id"`
 - `on_consume` (not `on_consume` + `consumes`) drives journeys. A service listing a topic under `consumes` without an `on_consume` entry gets a validator warning
-- `$.row.*` is reserved but not populated (db hops have no children in this model)
+- `$.row.*` = the row from the latest passed db hop at the same level (e.g. a publish checks the row its service just wrote)
+- hops carry `broker` (kafka/nats/rabbit). Consume hops check durable acks on NATS and queue-level acks on RabbitMQ. `ConsumeSpec.dlq` works on all three
+- `journey_cap` (default 300s, max `QA_MCP_JOURNEY_MAX_CAP`): hops still waiting become `still_running`
 - the example map dropped `order-svc consumes payment.completed` (the demo service doesn't consume it)
 - added tool `plan_journey(service, call)`, which shows the hops without running anything
 - 9.6: k6 ignores `journey`. The post-load journey sample is **not** implemented yet

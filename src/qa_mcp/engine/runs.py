@@ -72,7 +72,14 @@ class Engine:
         )
         if warnings:
             await self.store.update_totals(run_id, warnings=warnings)
-        return {"run_id": run_id, "scenarios": len(paths), "warnings": warnings}
+        from qa_mcp.engine.queue import queue_mode
+
+        return {
+            "run_id": run_id,
+            "scenarios": len(paths),
+            "queue": queue_mode(),
+            "warnings": warnings,
+        }
 
     async def start_load(self, load_name: str, env_name: str, triggered_by: str) -> dict[str, Any]:
         await self._ensure()
@@ -186,6 +193,34 @@ class Engine:
                 await on_progress(snapshot)
         return snapshot
 
+    async def wait_until_done(
+        self,
+        run_id: str,
+        timeout_seconds: float,
+        on_progress: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        heartbeat_seconds: float = 5.0,
+    ) -> dict[str, Any]:
+        """Wait until the run leaves queued/running or the timeout passes. Progress is reported
+        on every change and at least every `heartbeat_seconds`."""
+        validate_run_id(run_id)
+        await self._ensure()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, timeout_seconds)
+        snapshot = await self._snapshot(run_id)
+        last_done, last_beat = -1, 0.0
+        while True:
+            now = loop.time()
+            if on_progress is not None and (
+                snapshot["done"] != last_done or now - last_beat >= heartbeat_seconds
+            ):
+                await on_progress(snapshot)
+                last_done, last_beat = snapshot["done"], now
+            finished = snapshot["status"] not in {"queued", "running"}
+            if finished or now >= deadline:
+                return {**snapshot, "finished": finished}
+            await asyncio.sleep(min(0.25, max(0.0, deadline - now)))
+            snapshot = await self._snapshot(run_id)
+
     async def cancel(self, run_id: str) -> dict[str, Any]:
         validate_run_id(run_id)
         await self._ensure()
@@ -269,7 +304,9 @@ class Engine:
     async def _stopped(self, run_id: str) -> bool:
         if run_id in self._cancel:
             return True
-        if os.environ.get("QA_MCP_QUEUE", "redis") == "memory":
+        from qa_mcp.engine.queue import queue_mode
+
+        if queue_mode() == "memory":
             return False
         from qa_mcp.engine.redis_queue import RedisQueue
 
@@ -547,10 +584,9 @@ class Engine:
 
 
 def _external_workers() -> bool:
-    return (
-        os.environ.get("QA_MCP_EXECUTION", "embedded") == "external"
-        and os.environ.get("QA_MCP_QUEUE", "redis") != "memory"
-    )
+    from qa_mcp.engine.queue import queue_mode
+
+    return os.environ.get("QA_MCP_EXECUTION", "embedded") == "external" and queue_mode() != "memory"
 
 
 def _first_error(steps: object) -> str | None:

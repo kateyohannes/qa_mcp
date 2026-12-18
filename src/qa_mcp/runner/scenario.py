@@ -137,6 +137,7 @@ async def _one(
         spec=spec,
         secret=secret,
         capture=capture,
+        correlation=environment.correlation,
     )
     if armed is not None:
         await collect_side_effects(armed, step, result, environment, context, secret)

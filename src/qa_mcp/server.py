@@ -164,10 +164,53 @@ async def run_scenario(env: str, scenario_path: str) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
-async def start_run(suite: str, env: str, ctx: Context | None = None) -> dict[str, Any]:
-    """Start a suite run. Returns run_id immediately; execution is handled by qa-mcp."""
-    del ctx
-    return await get_engine().start(suite, env, triggered_by="ai")
+async def start_run(
+    suite: str, env: str, wait_seconds: float = 0, ctx: Context | None = None
+) -> dict[str, Any]:
+    """Start a suite run; execution is handled by qa-mcp. With wait_seconds > 0 (max 900),
+    wait for it with progress updates and include the summary when it finishes; otherwise
+    return the run_id immediately (then use wait_for_run or run_status)."""
+    started = await get_engine().start(suite, env, triggered_by="ai")
+    if wait_seconds <= 0:
+        return started
+    waited = await _wait(str(started["run_id"]), wait_seconds, ctx)
+    return {**started, **waited}
+
+
+MAX_WAIT_SECONDS = 900.0
+
+
+async def _wait(run_id: str, timeout_seconds: float, ctx: Context | None) -> dict[str, Any]:
+    async def progress(snapshot: dict[str, Any]) -> None:
+        if ctx is None:
+            return
+        try:
+            await ctx.report_progress(
+                float(snapshot["done"]),
+                float(snapshot["total"]) or None,
+                f"{snapshot['done']}/{snapshot['total']} done, {snapshot['failed']} failed",
+            )
+        except Exception:
+            return
+
+    timeout = max(0.0, min(float(timeout_seconds), MAX_WAIT_SECONDS))
+    snapshot = await get_engine().wait_until_done(run_id, timeout, on_progress=progress)
+    if not snapshot["finished"]:
+        snapshot["next"] = "still running; call wait_for_run again with the same run_id"
+        return snapshot
+    payload = await get_engine().report_payload(run_id)
+    snapshot["summary"] = run_summary(payload, load_groups(run_id))
+    return snapshot
+
+
+@mcp.tool()
+@guarded
+async def wait_for_run(
+    run_id: str, timeout_seconds: float = 300, ctx: Context | None = None
+) -> dict[str, Any]:
+    """Wait for a run to finish (up to timeout_seconds, max 900) with progress updates.
+    Returns the summary when finished; if `finished` is false, call it again."""
+    return await _wait(run_id, timeout_seconds, ctx)
 
 
 @mcp.tool()
@@ -285,7 +328,10 @@ def get_journey(run_id: str, scenario: str, step: str) -> dict[str, Any]:
         for found in item.get("steps", []):
             if found.get("name") == step:
                 hops = list(found.get("journey") or [])
-                first = next((h for h in hops if h.get("status") in {"failed", "timeout"}), None)
+                first = next(
+                    (h for h in hops if h.get("status") in {"failed", "timeout", "still_running"}),
+                    None,
+                )
                 return {"ok": True, "first_failed": first, "hops": hops[:100]}
     return {"ok": False, "error": f"no step {step!r} in scenario {scenario!r}"}
 
@@ -602,3 +648,12 @@ async def run_security_checks(service: str, env: str) -> dict[str, Any]:
 
 def load_scenario_from_step(step: Step, variables: dict[str, Any]) -> Scenario:
     return Scenario(scenario=step.name, vars=variables, steps=[step])
+
+
+def main() -> None:
+    """Entry point for the `qa-mcp` script: serve MCP over stdio."""
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

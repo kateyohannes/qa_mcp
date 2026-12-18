@@ -7,7 +7,7 @@ collide with BaseModel methods; YAML still uses the short names via aliases.
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Strict(BaseModel):
@@ -62,6 +62,24 @@ class SecurityConfig(Strict):
     mass_assignment_fields: list[str] = Field(default_factory=list)
 
 
+class CorrelationConfig(Strict):
+    """How a test request is tied to the rows and messages it causes.
+
+    Every step sends W3C `traceparent`. `request_header` adds another header carrying the same
+    id (e.g. `X-Correlation-Id`). Watchers then read the id from these message headers, message
+    payload fields, and row columns, in that order, when an event has no trace yet.
+    """
+
+    request_header: str = "traceparent"
+    message_headers: list[str] = Field(default_factory=lambda: ["traceparent"])
+    message_fields: list[str] = Field(default_factory=list)
+    db_columns: list[str] = Field(default_factory=lambda: ["trace_id"])
+
+
+def _default_correlation() -> CorrelationConfig:
+    return CorrelationConfig()
+
+
 class Environment(Strict):
     name: str
     base_urls: dict[str, str]
@@ -75,6 +93,7 @@ class Environment(Strict):
     # When true, side effects match only events carrying this step's trace_id
     # (no fallback to untraced events). Use when every service propagates traceparent.
     strict_correlation: bool = False
+    correlation: CorrelationConfig = Field(default_factory=_default_correlation)
     concurrency_per_service: dict[str, int] = Field(default_factory=dict)
     security: SecurityConfig | None = None
     # Service map used by `journey: auto` steps (name or allowed path).
@@ -102,13 +121,51 @@ class KafkaExpect(Strict):
 
 
 class RedisExpect(Strict):
+    """A Redis change. `key` may be a glob (`cart:*`). `field` reads a hash field; `value`
+    is the expected value afterwards (of the key, or of `field`); `ttl_min`/`ttl_max` bound
+    the remaining TTL in seconds. `connection` picks one of several Redis connections."""
+
     key: str
     op: str
+    connection: str | None = None
+    field: str | None = None
+    value: object | None = None
+    ttl_min: int | None = None
+    ttl_max: int | None = None
+
+    def needs_state(self) -> bool:
+        return (
+            self.field is not None
+            or self.value is not None
+            or self.ttl_min is not None
+            or self.ttl_max is not None
+        )
+
+
+Broker = Literal["kafka", "nats", "rabbit"]
 
 
 class RabbitExpect(Strict):
-    queue: str
-    op: Literal["ack"] = "ack"
+    """`ack`: the queue's ack counter rose (queue-level, not message-specific).
+    `publish`: a message with this routing key reached `exchange` (read through a tap queue,
+    so the body, headers and correlation id can be matched)."""
+
+    queue: str | None = None
+    op: Literal["ack", "publish"] = "ack"
+    exchange: str | None = None
+    routing_key: str | None = None
+    match: dict[str, object] = Field(default_factory=dict)
+    within: str = "12s"
+    # Dead-letter destinations as "exchange/routing_key" (publish only).
+    dlq: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _shape(self) -> "RabbitExpect":
+        if self.op == "ack" and not self.queue:
+            raise ValueError("rabbit ack needs `queue`")
+        if self.op == "publish" and (not self.exchange or self.routing_key is None):
+            raise ValueError("rabbit publish needs `exchange` and `routing_key`")
+        return self
 
 
 class NatsExpect(Strict):
@@ -117,6 +174,8 @@ class NatsExpect(Strict):
     consumed_by: str | None = None
     within: str = "5s"
     match: dict[str, object] = Field(default_factory=dict)
+    # Dead-letter subjects that must not receive a copy of this message.
+    dlq: list[str] = Field(default_factory=list)
 
 
 class LogExpect(Strict):
@@ -158,6 +217,9 @@ class Step(Strict):
     journey_map: str | None = None
     # Per-hop `within` overrides, keyed by hop label ("notification-svc consumes order.created").
     journey_overrides: dict[str, str] = Field(default_factory=dict)
+    # Overall time limit for the whole journey. Hops still waiting at the limit are reported
+    # as `still_running` (not `skipped`).
+    journey_cap: str = "300s"
 
 
 class ChaosHook(Strict):
@@ -195,9 +257,15 @@ class WriteSpec(Strict):
 
 
 class PublishSpec(Strict):
-    """A message this route or consumer must publish."""
+    """A message this route or consumer must publish.
 
+    `topic` is the Kafka topic, the NATS subject, or the RabbitMQ routing key (with `exchange`).
+    """
+
+    broker: Broker = "kafka"
     topic: str
+    exchange: str | None = None
+    stream: str | None = None
     key: dict[str, str] = Field(default_factory=dict)
     check: dict[str, object] = Field(default_factory=dict)
     within: str = "10s"
@@ -209,9 +277,15 @@ class RouteSpec(Strict):
 
 
 class ConsumeSpec(Strict):
-    """What a service does when it consumes a topic. `group` must commit past the message."""
+    """What a service does when it consumes a topic.
+
+    `group` is the Kafka consumer group, the NATS JetStream durable, or the RabbitMQ queue.
+    `dlq` lists dead-letter destinations (Kafka topics, NATS subjects, or RabbitMQ
+    "exchange/routing_key"); default: `<topic>.dlq` on Kafka, none elsewhere.
+    """
 
     group: str
+    dlq: list[str] | None = None
     within: str = "15s"
     writes: list[WriteSpec] = Field(default_factory=list)
     publishes: list[PublishSpec] = Field(default_factory=list)

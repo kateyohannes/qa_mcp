@@ -43,6 +43,40 @@
       "title": "Connection",
       "type": "object"
     },
+    "CorrelationConfig": {
+      "additionalProperties": false,
+      "description": "How a test request is tied to the rows and messages it causes.\n\nEvery step sends W3C `traceparent`. `request_header` adds another header carrying the same\nid (e.g. `X-Correlation-Id`). Watchers then read the id from these message headers, message\npayload fields, and row columns, in that order, when an event has no trace yet.",
+      "properties": {
+        "request_header": {
+          "default": "traceparent",
+          "title": "Request Header",
+          "type": "string"
+        },
+        "message_headers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Message Headers",
+          "type": "array"
+        },
+        "message_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Message Fields",
+          "type": "array"
+        },
+        "db_columns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Db Columns",
+          "type": "array"
+        }
+      },
+      "title": "CorrelationConfig",
+      "type": "object"
+    },
     "IdorResource": {
       "additionalProperties": false,
       "properties": {
@@ -243,6 +277,9 @@
       "default": false,
       "title": "Strict Correlation",
       "type": "boolean"
+    },
+    "correlation": {
+      "$ref": "#/$defs/CorrelationConfig"
     },
     "concurrency_per_service": {
       "additionalProperties": {
