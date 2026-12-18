@@ -51,6 +51,95 @@ CREATE TABLE IF NOT EXISTS notifications (
   trace_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS customers (
+  id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS addresses (
+  id BIGSERIAL PRIMARY KEY,
+  customer_id BIGINT NOT NULL REFERENCES customers(id),
+  line1 TEXT NOT NULL,
+  city TEXT NOT NULL,
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS venues (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS events (
+  id BIGSERIAL PRIMARY KEY,
+  venue_id BIGINT NOT NULL REFERENCES venues(id),
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  price_cents INT NOT NULL DEFAULT 0,
+  capacity INT NOT NULL,
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+SELECT setval(
+  pg_get_serial_sequence('events', 'id'),
+  GREATEST(1000, COALESCE((SELECT MAX(id) FROM events), 1))
+);
+CREATE TABLE IF NOT EXISTS holds (
+  id BIGSERIAL PRIMARY KEY,
+  event_id INT NOT NULL,
+  customer_id BIGINT NOT NULL,
+  qty INT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS order_items (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  event_id INT NOT NULL,
+  qty INT NOT NULL,
+  price_cents INT NOT NULL,
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS checkouts (
+  id BIGSERIAL PRIMARY KEY,
+  customer_id BIGINT NOT NULL,
+  order_id BIGINT NOT NULL,
+  hold_id BIGINT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'placed',
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ledger_entries (
+  id BIGSERIAL PRIMARY KEY,
+  payment_id BIGINT NOT NULL,
+  order_id BIGINT NOT NULL,
+  amount_cents INT NOT NULL,
+  kind TEXT NOT NULL,
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS refunds (
+  id BIGSERIAL PRIMARY KEY,
+  payment_id BIGINT NOT NULL,
+  amount_cents INT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'refunded',
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS delivery_attempts (
+  id BIGSERIAL PRIMARY KEY,
+  notification_id BIGINT NOT NULL,
+  channel TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'sent',
+  trace_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 SQL
 
 echo "waiting for mongo replica set"

@@ -3,6 +3,9 @@ name: local
 base_urls:
   order-svc: http://localhost:8001
   payment-svc: http://localhost:8002
+  notification-svc: http://localhost:8003
+  account-svc: http://localhost:8004
+  catalog-svc: http://localhost:8005
 secrets:
   api_user: env:QA_USER
   api_pass: vault:secret/shop/api#password

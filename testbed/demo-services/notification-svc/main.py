@@ -9,16 +9,21 @@ publishes notification.sent. Bug switches let the journey tests prove each hop i
   BUG_NOTIF_SLOW_MS=N      waits N ms before handling → consume hop times out when N > within
 """
 
+import asyncio
 import json
 import logging
 import os
 import threading
 import time
+import uuid
 from typing import Any
 
+import nats
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from kafka import KafkaConsumer, KafkaProducer
+from pydantic import BaseModel
 from kafka.errors import KafkaError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -28,6 +33,7 @@ app = FastAPI(title="notification-svc")
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 KAFKA_BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
+NATS_URL = os.environ.get("NATS_URL", "nats://nats:4222")
 
 
 def _flag(name: str) -> bool:
@@ -163,14 +169,160 @@ def _supervise() -> None:
             time.sleep(1)
 
 
+def _record(order_id: int, event_id: int, channel: str, trace_id: str | None) -> int:
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO notifications (order_id, event_id, channel, trace_id) "
+                "VALUES (%s, %s, %s, %s) RETURNING id",
+                (order_id, event_id, channel, trace_id),
+            )
+            created = cur.fetchone()
+            if created is None:
+                raise RuntimeError("insert did not return a notification")
+            notification_id = int(created[0])
+            cur.execute(
+                "INSERT INTO delivery_attempts (notification_id, channel, trace_id) VALUES (%s, %s, %s)",
+                (notification_id, channel, trace_id),
+            )
+        conn.commit()
+    return notification_id
+
+
+def _on_bus(subject: str, raw: bytes) -> None:
+    body = json.loads(raw)
+    order_id = int(body["order_id"])
+    event_id = int(body.get("event_id") or 0)
+    channel = "email" if subject == "payments.refunded" else "in_app"
+    _record(order_id, event_id, channel, body.get("trace_id"))
+    log.info("recorded %s for order %s", subject, order_id)
+
+
+async def _listen() -> None:
+    nc = await nats.connect(NATS_URL, max_reconnect_attempts=-1)
+
+    async def handler(msg: Any) -> None:
+        try:
+            _on_bus(msg.subject, msg.data)
+        except (json.JSONDecodeError, KeyError, ValueError, psycopg.Error, OSError) as exc:
+            log.error("nats %s failed: %s", msg.subject, exc)
+
+    await nc.subscribe("orders.cancelled", cb=handler)
+    await nc.subscribe("payments.refunded", cb=handler)
+    while True:
+        await asyncio.sleep(3600)
+
+
+def _nats_loop() -> None:
+    while True:
+        try:
+            asyncio.run(_listen())
+        except Exception:
+            log.exception("nats listener stopped; restarting")
+            time.sleep(1)
+
+
 @app.on_event("startup")
 def start_consumer() -> None:
+    threading.Thread(target=_nats_loop, name="nats", daemon=True).start()
     if _flag("BUG_NOTIF_NO_CONSUME"):
         log.error("BUG_NOTIF_NO_CONSUME set; not consuming order.created")
         return
     threading.Thread(target=_supervise, name="consumer", daemon=True).start()
 
 
+class NotificationIn(BaseModel):
+    order_id: int
+    event_id: int
+    channel: str = "email"
+
+
+class NotificationPatch(BaseModel):
+    channel: str
+
+
+def _trace(request: Request) -> str | None:
+    incoming = request.headers.get("traceparent")
+    if incoming and incoming.count("-") >= 2:
+        return incoming.split("-")[1]
+    return uuid.uuid4().hex
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/notifications")
+def list_notifications() -> dict[str, Any]:
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, order_id, event_id, channel FROM notifications ORDER BY id DESC LIMIT 50"
+            )
+            rows = cur.fetchall()
+    return {
+        "notifications": [
+            {"id": int(row[0]), "order_id": int(row[1]), "event_id": int(row[2]), "channel": row[3]}
+            for row in rows
+        ]
+    }
+
+
+@app.post("/notifications", status_code=201)
+def create_notification(body: NotificationIn, request: Request) -> JSONResponse:
+    if body.channel not in {"email", "sms", "in_app"}:
+        return JSONResponse({"detail": "channel must be email, sms, or in_app"}, status_code=422)
+    trace = _trace(request)
+    notification_id = _record(body.order_id, body.event_id, body.channel, trace)
+
+    async def _once() -> None:
+        nc = await nats.connect(NATS_URL)
+        try:
+            await nc.publish(
+                "notifications.requested",
+                json.dumps(
+                    {"notification_id": notification_id, "order_id": body.order_id, "channel": body.channel}
+                ).encode(),
+            )
+            await nc.flush(timeout=2)
+        finally:
+            await nc.drain()
+
+    asyncio.run(_once())
+    return JSONResponse(
+        {"id": notification_id, "order_id": body.order_id, "channel": body.channel, "status": "sent"},
+        status_code=201,
+    )
+
+
+@app.patch("/notifications/{notification_id}")
+def update_notification(notification_id: int, body: NotificationPatch) -> JSONResponse:
+    if body.channel not in {"email", "sms", "in_app"}:
+        return JSONResponse({"detail": "channel must be email, sms, or in_app"}, status_code=422)
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE notifications SET channel = %s WHERE id = %s RETURNING id, order_id, event_id, channel",
+                (body.channel, notification_id),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    if row is None:
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    return JSONResponse(
+        {"id": int(row[0]), "order_id": int(row[1]), "event_id": int(row[2]), "channel": row[3]}
+    )
+
+
+@app.delete("/notifications/{notification_id}")
+def delete_notification(notification_id: int) -> JSONResponse:
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM delivery_attempts WHERE notification_id = %s", (notification_id,))
+            cur.execute("DELETE FROM notifications WHERE id = %s RETURNING id", (notification_id,))
+            row = cur.fetchone()
+        conn.commit()
+    if row is None:
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    return JSONResponse({"id": notification_id, "deleted": True})

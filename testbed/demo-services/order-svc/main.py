@@ -1,5 +1,7 @@
 """Demo order service. Bug switches are environment variables."""
 
+import asyncio
+import json
 import logging
 import os
 import threading
@@ -7,6 +9,8 @@ import time
 import uuid
 from typing import Any
 
+import httpx
+import nats
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -27,6 +31,9 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 MONGO_URL = os.environ["MONGO_URL"]
 REDIS_URL = os.environ["REDIS_URL"]
 KAFKA_BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
+NATS_URL = os.environ.get("NATS_URL", "nats://nats:4222")
+ACCOUNT_URL = os.environ.get("ACCOUNT_URL", "http://account-svc:8000")
+CATALOG_URL = os.environ.get("CATALOG_URL", "http://catalog-svc:8000")
 
 
 def _flag(name: str) -> bool:
@@ -261,3 +268,179 @@ def get_order(order_id: int, request: Request) -> OrderOut | JSONResponse:
     if owner != token and not _flag("BUG_IDOR"):
         return JSONResponse({"detail": "forbidden"}, status_code=403)
     return OrderOut(id=int(row[0]), status=str(row[1]))
+
+
+class CheckoutIn(BaseModel):
+    customer_id: int
+    event_id: int
+    qty: int
+
+
+def _publish_nats(subject: str, payload: dict[str, Any]) -> None:
+    body = json.dumps(payload).encode()
+
+    async def _once() -> None:
+        nc = await nats.connect(NATS_URL)
+        try:
+            await nc.publish(subject, body)
+            await nc.flush(timeout=2)
+        finally:
+            await nc.drain()
+
+    asyncio.run(_once())
+
+
+@app.get("/orders")
+def list_orders() -> dict[str, Any]:
+    with _db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, event_id, qty, status FROM orders ORDER BY id DESC LIMIT 50")
+            rows = cur.fetchall()
+    return {
+        "orders": [
+            {"id": int(row[0]), "event_id": int(row[1]), "qty": int(row[2]), "status": row[3]}
+            for row in rows
+        ]
+    }
+
+
+@app.post("/checkouts", status_code=201)
+def checkout(body: CheckoutIn, request: Request) -> JSONResponse:
+    """Buy through the other services: account must exist, catalog holds the seats.
+
+    Writes orders, order_items, and checkouts, then publishes orders.checkout on NATS.
+    This path does not publish order.created, so the purchase scenario stays on POST /orders.
+    """
+    if body.qty < 1:
+        return JSONResponse({"detail": "qty must be at least 1"}, status_code=422)
+    traceparent = _traceparent(request)
+    trace_id = traceparent.split("-")[1] if traceparent.count("-") >= 2 else None
+    headers = {"traceparent": traceparent}
+    with httpx.Client(timeout=3.0) as client:
+        account = client.get(f"{ACCOUNT_URL}/customers/{body.customer_id}", headers=headers)
+        if account.status_code == 404:
+            return JSONResponse({"detail": "customer not found"}, status_code=404)
+        if account.status_code != 200:
+            return JSONResponse({"detail": "account-svc unavailable"}, status_code=502)
+        if account.json().get("status") != "active":
+            return JSONResponse({"detail": "customer is disabled"}, status_code=409)
+        hold = client.post(
+            f"{CATALOG_URL}/events/{body.event_id}/holds",
+            headers=headers,
+            json={"customer_id": body.customer_id, "qty": body.qty},
+        )
+    if hold.status_code == 404:
+        return JSONResponse({"detail": "event not found"}, status_code=404)
+    if hold.status_code == 409:
+        return JSONResponse(hold.json(), status_code=409)
+    if hold.status_code != 201:
+        return JSONResponse({"detail": "catalog-svc unavailable"}, status_code=502)
+    held = hold.json()
+    hold_id = int(held["id"])
+    price = int(held["price_cents"])
+    try:
+        with _db() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO orders (event_id, qty, status, trace_id) "
+                    "VALUES (%s, %s, 'created', %s) RETURNING id",
+                    (body.event_id, body.qty, trace_id),
+                )
+                created = cur.fetchone()
+                if created is None:
+                    raise RuntimeError("insert did not return an order")
+                order_id = int(created[0])
+                cur.execute(
+                    "INSERT INTO order_items (order_id, event_id, qty, price_cents, trace_id) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (order_id, body.event_id, body.qty, price, trace_id),
+                )
+                cur.execute(
+                    "INSERT INTO checkouts (customer_id, order_id, hold_id, trace_id) "
+                    "VALUES (%s, %s, %s, %s) RETURNING id",
+                    (body.customer_id, order_id, hold_id, trace_id),
+                )
+                checkout_row = cur.fetchone()
+            conn.commit()
+    except Exception:
+        with httpx.Client(timeout=3.0) as client:
+            client.delete(f"{CATALOG_URL}/holds/{hold_id}", headers=headers)
+        raise
+    if checkout_row is None:
+        raise RuntimeError("insert did not return a checkout")
+    checkout_id = int(checkout_row[0])
+    _publish_nats(
+        "orders.checkout",
+        {
+            "checkout_id": checkout_id,
+            "order_id": order_id,
+            "customer_id": body.customer_id,
+            "event_id": body.event_id,
+            "qty": body.qty,
+            "trace_id": trace_id,
+        },
+    )
+    return JSONResponse(
+        {
+            "id": checkout_id,
+            "order_id": order_id,
+            "hold_id": hold_id,
+            "customer_id": body.customer_id,
+            "status": "placed",
+        },
+        status_code=201,
+    )
+
+
+@app.get("/checkouts/{checkout_id}")
+def get_checkout(checkout_id: int) -> JSONResponse:
+    with _db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, customer_id, order_id, hold_id, status FROM checkouts WHERE id = %s",
+                (checkout_id,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    return JSONResponse(
+        {
+            "id": int(row[0]),
+            "customer_id": int(row[1]),
+            "order_id": int(row[2]),
+            "hold_id": int(row[3]),
+            "status": row[4],
+        }
+    )
+
+
+@app.post("/orders/{order_id}/cancel")
+def cancel_order(order_id: int, request: Request) -> JSONResponse:
+    """Mark the order cancelled and put its seats back. Publishes orders.cancelled."""
+    traceparent = _traceparent(request)
+    trace_id = traceparent.split("-")[1] if traceparent.count("-") >= 2 else None
+    with _db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT event_id, qty, status FROM orders WHERE id = %s FOR UPDATE",
+                (order_id,),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return JSONResponse({"detail": "not found"}, status_code=404)
+            if row[2] == "cancelled":
+                return JSONResponse({"id": order_id, "status": "cancelled"})
+            cur.execute(
+                "UPDATE orders SET status = 'cancelled', trace_id = %s WHERE id = %s",
+                (trace_id, order_id),
+            )
+            cur.execute(
+                "UPDATE seats SET available = available + %s, trace_id = %s WHERE event_id = %s",
+                (int(row[1]), trace_id, int(row[0])),
+            )
+        conn.commit()
+    _publish_nats(
+        "orders.cancelled",
+        {"order_id": order_id, "event_id": int(row[0]), "qty": int(row[1]), "trace_id": trace_id},
+    )
+    return JSONResponse({"id": order_id, "status": "cancelled"})

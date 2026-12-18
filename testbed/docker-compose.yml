@@ -138,6 +138,9 @@ services:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       REDIS_URL: redis://redis:6379/0
       KAFKA_BOOTSTRAP: redpanda:9092
+      NATS_URL: nats://nats:4222
+      ACCOUNT_URL: http://account-svc:8000
+      CATALOG_URL: http://catalog-svc:8000
       BUG_WRONG_SCHEMA: ${BUG_WRONG_SCHEMA:-0}
       BUG_NO_REDIS_DECR: ${BUG_NO_REDIS_DECR:-0}
       BUG_ERROR_LOG: ${BUG_ERROR_LOG:-0}
@@ -179,6 +182,8 @@ services:
       KAFKA_BOOTSTRAP: redpanda:9092
       MYSQL_URL: mysql://root:qa-mysql-Local-7731@mysql:3306/shop
       RABBIT_URL: amqp://qa:qa-rabbit-Local-7731@rabbitmq:5672/
+      NATS_URL: nats://nats:4222
+      NOTIFICATION_URL: http://notification-svc:8000
       BUG_PAYMENT_NO_CONSUME: ${BUG_PAYMENT_NO_CONSUME:-0}
       BUG_DLQ: ${BUG_DLQ:-0}
       BUG_NO_MYSQL_INSERT: ${BUG_NO_MYSQL_INSERT:-0}
@@ -204,6 +209,7 @@ services:
     environment:
       DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
       KAFKA_BOOTSTRAP: redpanda:9092
+      NATS_URL: nats://nats:4222
       BUG_NOTIF_NO_CONSUME: ${BUG_NOTIF_NO_CONSUME:-0}
       BUG_NOTIF_WRONG_DATA: ${BUG_NOTIF_WRONG_DATA:-0}
       BUG_NOTIF_NO_PUBLISH: ${BUG_NOTIF_NO_PUBLISH:-0}
@@ -213,6 +219,35 @@ services:
       postgres:
         condition: service_healthy
       redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  account-svc:
+    build: ./demo-services/account-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+    ports: ["8004:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  catalog-svc:
+    build: ./demo-services/catalog-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      NATS_URL: nats://nats:4222
+    ports: ["8005:8000"]
+    depends_on:
+      postgres:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]

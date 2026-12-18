@@ -68,6 +68,43 @@ services:
           - topic: notification.sent
             key: { order_id: "$.event.id" }
             check: { channel: in_app }
+  account-svc:
+    container: account-svc
+    db:
+      source: pg_main
+      tables: [customers, addresses]
+  catalog-svc:
+    container: catalog-svc
+    db:
+      source: pg_main
+      tables: [venues, events, seats, holds]
+    routes:
+      "POST /events":
+        writes:
+          - source: pg_main
+            table: events
+            op: INSERT
+          - source: pg_main
+            table: seats
+            op: INSERT
+        publishes:
+          - broker: nats
+            topic: catalog.event.published
+      "POST /events/{event_id}/holds":
+        writes:
+          - source: pg_main
+            table: holds
+            op: INSERT
+          - source: pg_main
+            table: seats
+            op: UPDATE
+        publishes:
+          - broker: nats
+            topic: catalog.hold.created
 flows:
   - "order.created → payment-svc → payment.completed"
   - "order.created → notification-svc → notification.sent"
+  - "account-svc → catalog-svc → order-svc"
+  - "payment-svc → notification-svc"
+  - "orders.cancelled → notification-svc"
+  - "payments.refunded → notification-svc"

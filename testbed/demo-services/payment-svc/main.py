@@ -1,15 +1,21 @@
 """Demo payment service. Consumes order.created unless a bug switch says otherwise."""
 
+import asyncio
 import json
 import logging
 import os
 import threading
 import time
+import uuid
 from typing import Any
 
+import httpx
+import nats
 import psycopg
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from kafka import KafkaConsumer, KafkaProducer
+from pydantic import BaseModel
 from kafka.errors import KafkaError
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -20,6 +26,8 @@ app = FastAPI(title="payment-svc")
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 KAFKA_BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
+NATS_URL = os.environ.get("NATS_URL", "nats://nats:4222")
+NOTIFICATION_URL = os.environ.get("NOTIFICATION_URL", "http://notification-svc:8000")
 
 
 def _flag(name: str) -> bool:
@@ -233,3 +241,161 @@ def start_consumer() -> None:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+class PaymentIn(BaseModel):
+    order_id: int
+    amount_cents: int
+    event_id: int = 0
+
+
+class RefundIn(BaseModel):
+    payment_id: int
+    amount_cents: int
+
+
+def _trace(request: Request) -> tuple[str, str | None]:
+    incoming = request.headers.get("traceparent")
+    if not incoming:
+        trace_id = uuid.uuid4().hex
+        incoming = f"00-{trace_id}-{uuid.uuid4().hex[:16]}-01"
+    parts = incoming.split("-")
+    return incoming, parts[1] if len(parts) >= 3 else None
+
+
+def _publish_nats(subject: str, payload: dict[str, Any]) -> None:
+    body = json.dumps(payload).encode()
+
+    async def _once() -> None:
+        nc = await nats.connect(NATS_URL)
+        try:
+            await nc.publish(subject, body)
+            await nc.flush(timeout=2)
+        finally:
+            await nc.drain()
+
+    asyncio.run(_once())
+
+
+@app.get("/payments")
+def list_payments() -> dict[str, Any]:
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, order_id, status FROM payments ORDER BY id DESC LIMIT 50")
+            rows = cur.fetchall()
+    return {
+        "payments": [
+            {"id": int(row[0]), "order_id": int(row[1]), "status": row[2]} for row in rows
+        ]
+    }
+
+
+@app.get("/payments/{payment_id}")
+def get_payment(payment_id: int) -> JSONResponse:
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, order_id, status FROM payments WHERE id = %s", (payment_id,))
+            row = cur.fetchone()
+    if row is None:
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    return JSONResponse({"id": int(row[0]), "order_id": int(row[1]), "status": row[2]})
+
+
+@app.post("/payments", status_code=201)
+def capture_payment(body: PaymentIn, request: Request) -> JSONResponse:
+    """Record a payment and a ledger line, then ask notification-svc to deliver a receipt."""
+    if body.amount_cents < 1:
+        return JSONResponse({"detail": "amount_cents must be at least 1"}, status_code=422)
+    traceparent, trace_id = _trace(request)
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM orders WHERE id = %s", (body.order_id,))
+            if cur.fetchone() is None:
+                return JSONResponse({"detail": "order not found"}, status_code=404)
+            cur.execute(
+                "INSERT INTO payments (order_id, status, trace_id) VALUES (%s, 'paid', %s) RETURNING id",
+                (body.order_id, trace_id),
+            )
+            created = cur.fetchone()
+            if created is None:
+                raise RuntimeError("insert did not return a payment")
+            payment_id = int(created[0])
+            cur.execute(
+                "INSERT INTO ledger_entries (payment_id, order_id, amount_cents, kind, trace_id) "
+                "VALUES (%s, %s, %s, 'capture', %s)",
+                (payment_id, body.order_id, body.amount_cents, trace_id),
+            )
+        conn.commit()
+    _publish_nats(
+        "payments.captured",
+        {"payment_id": payment_id, "order_id": body.order_id, "amount_cents": body.amount_cents, "trace_id": trace_id},
+    )
+    receipt: dict[str, Any] | None = None
+    try:
+        response = httpx.post(
+            f"{NOTIFICATION_URL}/notifications",
+            timeout=3.0,
+            headers={"traceparent": traceparent},
+            json={"order_id": body.order_id, "event_id": body.event_id, "channel": "email"},
+        )
+        if response.status_code == 201:
+            receipt = response.json()
+    except httpx.HTTPError as exc:
+        log.info("notification-svc did not take the receipt: %s", exc)
+    return JSONResponse(
+        {"id": payment_id, "order_id": body.order_id, "status": "paid", "receipt": receipt},
+        status_code=201,
+    )
+
+
+@app.post("/refunds", status_code=201)
+def refund_payment(body: RefundIn, request: Request) -> JSONResponse:
+    """Write a refund, mark the payment refunded, and publish payments.refunded."""
+    if body.amount_cents < 1:
+        return JSONResponse({"detail": "amount_cents must be at least 1"}, status_code=422)
+    _, trace_id = _trace(request)
+    with _connect_db() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT p.order_id, p.status, o.event_id FROM payments p "
+                "JOIN orders o ON o.id = p.order_id WHERE p.id = %s FOR UPDATE",
+                (body.payment_id,),
+            )
+            payment = cur.fetchone()
+            if payment is None:
+                return JSONResponse({"detail": "payment not found"}, status_code=404)
+            if payment[1] == "refunded":
+                return JSONResponse({"detail": "already refunded"}, status_code=409)
+            cur.execute(
+                "INSERT INTO refunds (payment_id, amount_cents, trace_id) VALUES (%s, %s, %s) RETURNING id",
+                (body.payment_id, body.amount_cents, trace_id),
+            )
+            created = cur.fetchone()
+            cur.execute(
+                "UPDATE payments SET status = 'refunded', trace_id = %s WHERE id = %s",
+                (trace_id, body.payment_id),
+            )
+            cur.execute(
+                "INSERT INTO ledger_entries (payment_id, order_id, amount_cents, kind, trace_id) "
+                "VALUES (%s, %s, %s, 'refund', %s)",
+                (body.payment_id, int(payment[0]), body.amount_cents, trace_id),
+            )
+        conn.commit()
+    if created is None:
+        raise RuntimeError("insert did not return a refund")
+    refund_id = int(created[0])
+    _publish_nats(
+        "payments.refunded",
+        {
+            "refund_id": refund_id,
+            "payment_id": body.payment_id,
+            "order_id": int(payment[0]),
+            "event_id": int(payment[2]),
+            "amount_cents": body.amount_cents,
+            "trace_id": trace_id,
+        },
+    )
+    return JSONResponse(
+        {"id": refund_id, "payment_id": body.payment_id, "status": "refunded"},
+        status_code=201,
+    )
