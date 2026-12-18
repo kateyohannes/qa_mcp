@@ -12,15 +12,14 @@ uv add --dev respx
 ```
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
-**Status: ✅ done, with open blockers.** Code: `secrets/` (`resolver.py`, `redact.py`, `guard.py`), `spec/openapi.py`, `runner/step.py`, `runner/scenario.py`.
+**Status: ✅ done.** Code: `secrets/` (`resolver.py`, `redact.py`, `guard.py`), `spec/openapi.py`, `runner/step.py`, `runner/scenario.py`, `policy.py`, `ids.py`.
 
 Where the code differs: every tool is wrapped by `secrets/guard.py::guarded` (scrubs outputs and errors, plus an audit log). OAS 3.0 → fastjsonschema, OAS 3.1 → jsonschema 2020-12.
 
-Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)):
-- **B2**: `run_step` / `run_scenario` have no production check
-- **B4**: `load_environment` / `load_scenario` accept any file path, and `load_openapi(source)` accepts any URL or file
+- ✅ B4 fixed (`6f14f96`): environments only by name from allowlisted folders (verified: `check_secrets("/etc/passwd")` → `environment name is not allowed`).
+- ✅ B2 fixed (`7318c8a`): `run_step` / `run_scenario` go through `policy.require`.
 
 ---
 

@@ -7,7 +7,7 @@ infrastructure, and demo services with bugs that can be switched on, to test the
 scenario returns clear errors.
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
 **Status: ✅ done.** Code: `pyproject.toml`, `src/qa_mcp/server.py`, `src/qa_mcp/config/`, `testbed/`, `schemas/`.
 
@@ -15,9 +15,9 @@ Where the code differs from this guide (the code is correct):
 - mcp **2.3**: `MCPServer` (from `mcp.server.mcpserver`) replaces `FastMCP`. The snippet below is updated.
 - Images pinned: `redpandadata/redpanda:v24.3.1`, `jaegertracing/all-in-one:1.62.0`, `nats:2.10`. NATS/Jaeger have no shell, so no compose healthcheck.
 - Demo services use `kafka-python-ng` 2.2.3 (`kafka-python` 2.0.2 breaks on Python 3.12).
-- The test bed grew beyond this guide: MySQL 8.0, Oracle Free (`gvenzl/oracle-free:23-slim-faststart`) and RabbitMQ 3.13 were added in Phase 8.
-
-Open: **H1**: unit tests need Redis unless `QA_MCP_QUEUE=memory` (see [fix prompt](../prompts/fix-code-audit-blockers.md)).
+- The test bed grew: MySQL 8.0, Oracle Free (`gvenzl/oracle-free:23-slim-faststart`) and RabbitMQ 3.13.
+- `.gitignore` had `reports/`, which also ignored `src/qa_mcp/reports/`. That's fixed in `71d6ff4`, so a fresh clone now imports correctly.
+- ✅ H1 fixed (`aff8d96`): `tests/conftest.py` isolates unit tests from Redis and the real reports tree.
 
 ---
 

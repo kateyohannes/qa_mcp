@@ -3,9 +3,9 @@
 Each file is a complete guide for one phase: **build steps → tests → confirmation checklist**.
 Don't start a phase until the previous phase's checklist is fully ticked.
 
-**Current state (code check `17a2600`, 2026-12-17):** phases 0–8 are implemented. Each file now starts with an
-**Implementation status** block (what's done, where the code differs, open items). Audit blockers B1–B7 are open
-([fix prompt](../prompts/fix-code-audit-blockers.md)). Phase 9 is not started ([prompt](../prompts/phase-9-journey-testing.md)).
+**Current state (revalidated at `71d6ff4`, 2026-12-17):** phases 0–8 are implemented. Each file starts with an
+**Implementation status** block. Audit blockers B1–B5 + H1 are ✅ fixed. B6, B7, H3, H4 are open
+([fix prompt](../prompts/fix-code-audit-blockers.md)). Phase 9 is not started and is ready ([prompt](../prompts/phase-9-journey-testing.md)).
 
 | Phase | File | Weeks | Result |
 |---|---|---|---|

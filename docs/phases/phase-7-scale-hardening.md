@@ -11,16 +11,16 @@ uv add uvloop orjson prometheus-client asyncpg
 ```
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
-**Status: ⚠️ partly done.** Code: `engine/redis_queue.py`, `engine/worker.py`, `isolation.py`, `analysis/flaky.py`, `ops/metrics.py`, `ops/soak.py`, `deploy/`.
+**Status: ⚠️ code done, operational checks open.** Code: `engine/redis_queue.py` (stream `qa:jobs`), `engine/worker.py`, `policy.py`, `approvals.py`, `isolation.py`, `analysis/flaky.py`, `ops/metrics.py`, `ops/soak.py`, `deploy/`.
 
-Where the code differs: Redis Streams queue (not NATS). Ephemeral isolation returns a compose project name only (no Testcontainers). A 1,000-job Redis run with 4 in-process consumers passed.
+Where the code differs: Redis Streams queue (not NATS). Ephemeral isolation returns a compose project name only (no Testcontainers). The integration test pushes 1,000 jobs through Redis Streams with 4 consumers.
 
-Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)):
-- **B5**: the engine queues on `qa:jobs:<run_id>`, but `qa-worker` reads `qa:jobs`, so **external workers never get jobs**
-- **B1**: approval-gated tools accept `approved_by` from the AI · **B2**: production policy only on `start_run` / load
-- **Human tasks:** 24h soak (`docs/evals/soak.png`), 3 unattended Jenkins nights, `v1.0.0` tag
+- ✅ B5 fixed (`33d09e7`): one shared stream `qa:jobs`. The run is finalized once, from the store.
+- ✅ B2 / B1 fixed: one policy module, and human approvals for gated tools.
+- ⬜ **Human tasks:** 24h soak (`docs/evals/soak.png`), 3 unattended Jenkins nights, Claude Code deny rule for `qa-mcp-cli approve`, `v1.0.0` tag.
+- ⬜ The B5 integration test (external `qa-worker` processes completing a run) hasn't been re-run in an audit. Run `pytest -m integration` on the test bed.
 
 ---
 

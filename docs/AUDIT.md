@@ -129,3 +129,44 @@ Commits `c3a42ea`..`258130e`. About 12k lines in `src/` + `tests/`, 40 MCP tools
 ### Verdict
 **Ready as an MVP on the local test bed.** **Not ready** for v1.0, unattended CI, or any real or shared
 environment until B1–B5 are fixed. For the CBE stack (Oracle), B6 is needed for real change detection.
+
+---
+
+## 2026-12-17: revalidation at `71d6ff4`
+
+Clean `git archive HEAD` checkout, so only committed files are tested.
+
+| Check | Result |
+|---|---|
+| Unit tests (no Redis, no k6) | **168 passed, 10 skipped**. The skips are the k6 test (not installed) and 9 ID-test cases where the payload is a legal service name (`"a"*33`), which is correct |
+| mypy strict | clean (78 files) |
+| ruff check | clean · `ruff format --check`: **1 file** (`src/qa_mcp/reports/render.py`) |
+| Integration tests | not run (no Docker in the audit environment). **Run on the test bed** |
+| Direct probes | `write_report("../../pwn")` → invalid run_id · `get_perf_summary("/etc/passwd")` → invalid run_id · `check_secrets("/etc/passwd")` → name not allowed · no files outside the reports root · `set_baseline` / `apply_map_patch` / `inject_failure` have no `approved_by`/`confirm` parameters |
+
+Found and fixed along the way: `.gitignore` `reports/` also ignored `src/qa_mcp/reports/`, so before `71d6ff4` a fresh clone couldn't import `qa_mcp.reports`.
+
+### Blocker status
+| # | Status | Commit |
+|---|---|---|
+| H1 unit tests isolated | ✅ | `aff8d96` |
+| B3 path traversal | ✅ | `f194538` |
+| B4 allowlists | ✅ | `6f14f96` |
+| B2 policy for every tool | ✅ (registry test `tests/unit/test_policy.py`) | `7318c8a` |
+| B1 human approvals | ✅, see the note below | `1b7e45f` |
+| B5 one job stream | ✅ code; **integration not re-run in audit** | `33d09e7` |
+| H2 lint/format | ⚠️ 1 file still unformatted | `71d6ff4` |
+| B7 generic security/fuzz | ⬜ open | — |
+| B6 Oracle CDC via Debezium, NATS JetStream | ⬜ open | — |
+| H3 reports retention | ⬜ open | — |
+| H4 version 0.2.0 + CHANGELOG | ⬜ open (still `0.0.1`) | — |
+
+**B1 note:** the approval `code` is returned in the tool result, so the AI can see it. That's acceptable because the gate is
+`qa-mcp-cli approve` requiring an interactive TTY. But an agent with a shell could still run it in a pseudo-terminal, or
+write to the approvals DB directly. **Required human setup:** a Claude Code deny rule for `Bash(qa-mcp-cli approve:*)`, and keep
+the approvals DB outside folders the agent may edit. Optional hardening: don't return `code` to the AI, and show it only in the CLI.
+
+### Verdict at `71d6ff4`
+The safety blockers (B1–B5) are fixed in code. Still open: B7 (security/fuzz only on the demo), B6 (Oracle/NATS),
+H3/H4, one formatting fix, an integration test run, and the human tasks (real-flow eval, soak, Jenkins nights, deny rule, tags).
+**Phase 9 can start.**

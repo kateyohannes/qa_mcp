@@ -6,17 +6,18 @@ engine runs many scenarios concurrently, stores the results and writes the repor
 **Done when:** 100 scenarios run concurrently through `start_run`, and Jenkins shows the JUnit results.
 
 ```bash
-uv add aiosqlite sqlalchemy junit-xml typer
+uv add aiosqlite "sqlalchemy[asyncio]" junit-xml typer
 ```
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
-**Status: ✅ done, with open blockers.** Code: `engine/runs.py`, `engine/suite.py`, `engine/queue.py`, `store/db.py`, `reports/render.py`, `cli.py`.
+**Status: ✅ done.** Code: `engine/runs.py`, `engine/suite.py`, `engine/queue.py`, `engine/redis_queue.py`, `store/db.py`, `reports/render.py`, `cli.py`.
 
 Where the code differs: **the default queue is Redis Streams** (`QA_MCP_QUEUE=memory` for in-process). JUnit XSD isn't vendored. `sqlalchemy[asyncio]` (greenlet) is required. `Context` = `mcp.server.mcpserver.Context`.
 
-Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)): **B3** run_id path traversal in report paths · **H1** unit tests need Redis · **H3** no `reports/` retention.
+- ✅ B3 fixed (`f194538`): `ids.py` + `paths.run_dir`. Verified: `write_report("../../pwn")` and `get_perf_summary("/etc/passwd")` → `invalid run_id`, and no files are created outside the reports root.
+- ⬜ Open: **H3** `reports/` retention (`qa-mcp-cli prune`) not built.
 
 ---
 

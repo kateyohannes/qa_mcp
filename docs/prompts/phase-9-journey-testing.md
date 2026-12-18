@@ -3,7 +3,7 @@
 > Paste everything below the line into your coding agent at the repo root, or tell it:
 > "Read and follow `docs/prompts/phase-9-journey-testing.md`."
 > **Precondition:** the audit blockers in `docs/prompts/fix-code-audit-blockers.md` are done (at least B2, B3, B4).
-> If they aren't, stop and say so.
+> If they aren't, stop and say so. **Status at `71d6ff4`: B2, B3, B4 are fixed, so you can start.**
 
 ---
 

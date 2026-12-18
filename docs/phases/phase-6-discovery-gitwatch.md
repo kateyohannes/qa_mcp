@@ -12,16 +12,16 @@ uv add jsonpatch pyyaml pathspec
 ```
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
-**Status: ✅ done, with open blockers.** Code: `discovery/`, `gitwatch/` (classify, review, patch, drift), `spec/asyncapi.py`, `config/classifier_rules.yaml`, `config/wiring_patterns.yaml`.
+**Status: ✅ done.** Code: `discovery/`, `gitwatch/` (classify, review, patch, drift), `spec/asyncapi.py`, `approvals.py`, `config/classifier_rules.yaml`, `config/wiring_patterns.yaml`.
 
-Where the code differs: pathspec uses the `gitignore` style (`gitwildmatch` is deprecated). `git fetch` is best-effort. Container drift uses substring match. On the fixture repo, 5 of 6 commits are skipped or auto-handled.
+Where the code differs: pathspec uses the `gitignore` style. `git fetch` is best-effort. Container drift uses substring match. On the fixture repo, 5 of 6 commits are skipped or auto-handled.
 
-Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)):
-- **B1**: `apply_map_patch(approved_by, confirm)` can be approved **by the AI**. Step 6.6 below is updated to the human-approval design
-- **B4**: `scan_repo` / `map_path` accept raw paths
-- Phase 9 extends the service map with structured `routes` / `consumes` (journeys)
+- ✅ B1 fixed (`1b7e45f`): `apply_map_patch(patch_id)` takes no approval arguments. It needs a pending approval completed by `qa-mcp-cli approve <id>` (TTY-only).
+  - The approval `code` is returned in the tool result, so the AI sees it. The real gate is the TTY check plus the Claude Code deny rule for `Bash(qa-mcp-cli approve:*)` (**human setup task**).
+- ✅ B4 fixed: `scan_repo` / `map_path` are restricted to allowlisted names and paths.
+- ⬜ Phase 9 extends the service map with structured `routes` / `on_consume` (journeys).
 
 ---
 

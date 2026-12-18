@@ -15,21 +15,21 @@ uv add "psycopg[binary]" psycopg2-binary motor aiokafka nats-py "redis>=5" aiodo
 Run the psycopg2 stream in a dedicated thread that feeds an asyncio queue.
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
 **Status: ✅ done, with gaps.** Code: `watchers/` (postgres, mongo, kafka, nats, redis, mysql, oracle, rabbit, debezium, hub, ring), `runner/side_effects.py`, `infra/docker.py`.
 
 Where the code differs from this guide (the code is correct):
 - PyPI name is **`oracledb`** (not `python-oracledb`).
-- Postgres: the default watcher is **audit-trigger mode** (`qa_audit`). `LogicalPostgresWatcher` (wal2json) exists, but wal2json also needs `output_plugin_libraries=wal2json` set.
-- Redis 7 emits **`incrby`** for `DECRBY` (DECRBY is implemented as INCRBY). `op: decr` matches that event.
+- Postgres: the hub uses the **audit-trigger** `PostgresWatcher` (`qa_audit`, triggers installed only when the connection isn't `read_only`). `LogicalPostgresWatcher` (wal2json) exists but isn't wired into the hub, and wal2json also needs `output_plugin_libraries=wal2json`.
+- Redis 7 emits **`incrby`** for `DECRBY`. `watchers/redis.py` maps `op: decr` to `decr`, `decrby` or `incrby`.
 - `seats UPDATE count: 2` also matches one event whose numeric delta is 2.
 - aiokafka 0.15 `describe_consumer_groups` → members are on `response.groups[0]`.
 
 Open (see [fix prompt](../prompts/fix-code-audit-blockers.md) and [Phase 9](phase-9-journeys.md)):
-- **B6**: Oracle is a **polled trigger table** (`qa_cdc`), not Debezium/LogMiner. NATS has no JetStream consumed check
-- Correlation: `_narrow()` falls back to untraced events, which can give false passes under concurrency (fixed in Phase 9)
-- Multi-hop journeys must be written by hand, with no payload-to-row checks and no hop order (Phase 9)
+- ⬜ **B6**: Oracle is a **polled trigger table** (`qa_cdc`), not Debezium/LogMiner. NATS is a core subscriber (a `jetstream_consumed` helper exists but isn't used for `consumed_by`)
+- ⬜ Correlation: `_narrow()` falls back to untraced events, which can give false passes under concurrency (Phase 9 fixes this for journeys)
+- ⬜ Multi-hop journeys must be written by hand (Phase 9)
 
 ---
 

@@ -7,15 +7,14 @@ find root causes from prepared evidence. **This phase is the MVP.**
 failing service and the likely cause.
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
 **Status: ⚠️ done on the demo; real flow not done.** Code: `analysis/evidence.py`, `analysis/grouping.py`, `analysis/flaky.py`, prompts in `server.py`. Eval: `docs/evals/phase-4.md`.
 
 Where the code differs: demo services propagate `traceparent` but don't export OTLP spans, so the evidence `trace` is usually null. order-svc gained 422 (qty < 1), 409 (sold out) and `Idempotency-Key` replay.
 
-Open:
-- **Human task:** run the eval against the **real** ticketing purchase flow (Step 4.1). The current evals use demo services
-- **B3** (`write_report`, evidence paths) · no `v0.1.0-mvp` tag yet
+- ✅ B3 fixed: `write_report` and evidence paths are validated.
+- ⬜ **Human task:** run the eval against the **real** ticketing purchase flow (Step 4.1). No `v0.1.0-mvp` tag yet.
 
 ---
 

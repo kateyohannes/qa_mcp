@@ -10,9 +10,9 @@ and the report shows **exactly where the chain broke**.
 Each notification-svc bug switch fails **exactly** the right hop, and later hops are reported as skipped.
 
 Background and gap analysis: [10-journey-testing.md](../10-journey-testing.md).
-**Do this after the audit blockers (B1–B7) are fixed.** It builds on the B4 path rules and the B2 policy.
+**Prerequisites:** B2 (policy), B3 (ids/paths) and B4 (allowlists) are ✅ fixed as of `71d6ff4`, so Phase 9 can start. B6/B7 are independent of it.
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
 **Status: ⬜ not started.** Today, multi-hop checks must be written by hand in `expect`. `service-map.flows`
 are free-text strings used only in analysis.

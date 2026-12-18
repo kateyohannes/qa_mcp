@@ -4,13 +4,14 @@ These modules are independent. Each follows the same pattern: **build → test a
 with a known defect → confirm in Claude**. Do them in whatever order the real systems need.
 
 
-## Implementation status (code check at `17a2600`, 2026-12-17)
+## Implementation status (revalidated at `71d6ff4`, 2026-12-17)
 
-**Status: ✅ done, with open blockers.** Code: `ext/fuzz.py`, `ext/contracts.py`, `ext/inject.py`, `ext/security.py`, `ext/notify.py`, `watchers/mysql.py`, `watchers/rabbit.py`.
+**Status: ✅ done, one blocker open.** Code: `ext/fuzz.py`, `ext/contracts.py`, `ext/inject.py`, `ext/security.py`, `ext/notify.py`, `watchers/mysql.py`, `watchers/rabbit.py`.
 
-Where the code differs: schemathesis 4.36.3 (checks: `not_a_server_error`, `status_code_conformance`, `negative_data_rejection`). **No `oasdiff`**: `check_contracts` is a built-in OpenAPI/AsyncAPI BACKWARD diff, also attached to gitwatch. **Pact** is a consumer-contract diff against the provider OpenAPI. **RabbitMQ** acks come from the management API. Notifications go to a file, plus Slack/Telegram/SMTP when configured.
+Where the code differs: schemathesis 4.36.3 (checks: `not_a_server_error`, `status_code_conformance`, `negative_data_rejection`). **No `oasdiff`**: `check_contracts` is a built-in OpenAPI/AsyncAPI BACKWARD diff, also attached to gitwatch. **Pact**: `pact_breaking` diffs Pact interactions against the provider OpenAPI. **RabbitMQ** acks come from the management API. Notifications go to a file, plus Slack/Telegram/SMTP when configured.
 
-Open (see [fix prompt](../prompts/fix-code-audit-blockers.md)): **B7** security checks and fuzzing are **demo-specific** (hardcoded `/orders`, username-only logins, unauthenticated fuzzing) · **B2** no production check · **B1** `inject_failure(approved_by)` can be approved by the AI.
+- ✅ B2 fixed: fuzzing, security checks and chaos go through `policy.require`. ✅ B1 fixed: `inject_failure` takes no `approved_by` and needs a human approval.
+- ⬜ **B7**: security checks and fuzzing are still **demo-specific** (hardcoded `/orders`, `alice`/`bob` username logins, unauthenticated fuzzing). See [fix prompt](../prompts/fix-code-audit-blockers.md).
 
 ---
 

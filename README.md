@@ -5,8 +5,8 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status (2026-12-17 code audit): MVP works on the local test bed. Not ready for v1.0 / real environments.**
-> 7 blockers (B1–B7) are listed in [docs/AUDIT.md](docs/AUDIT.md#2026-12-17-code-audit-implementation-phases-08). Setup: [docs/START-HERE.md](docs/START-HERE.md).
+> **Status (revalidated at `71d6ff4`, 2026-12-17): safety blockers B1–B5 fixed. B6/B7 + hygiene open. Phase 9 (journeys) ready to start.**
+> Details: [docs/AUDIT.md](docs/AUDIT.md) (last section). Setup: [docs/START-HERE.md](docs/START-HERE.md).
 
 ## Core idea
 
