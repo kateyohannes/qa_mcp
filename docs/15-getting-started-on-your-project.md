@@ -24,10 +24,15 @@ container logs/stats), `k6` (load tests).
 ```bash
 git clone git@github.com:kateyohannes/qa_mcp.git ~/Development/_personal_project/mcp/qa_mcp
 cd ~/Development/_personal_project/mcp/qa_mcp
-uv sync                                   # Python 3.12 env with every dependency
+uv sync --all-extras                      # Python 3.12 env with every backend (see below)
 uv run pytest tests/unit -q               # expect: all passed
 uv run python scripts/mcp_smoke.py        # expect: "46 tools; health ok; readiness: ..."
 ```
+
+Kafka, Postgres, Redis and Docker support are always installed. Oracle, Mongo, MySQL, RabbitMQ, NATS, Vault
+and Schemathesis fuzzing are extras (`oracle`, `mongo`, `mysql`, `rabbitmq`, `nats`, `vault`, `fuzz`). To install
+only what your stack uses, run e.g. `uv sync --extra mongo --extra vault` instead. A tool that needs a missing extra
+fails with the install command.
 
 ## Step 2 — Create a QA folder inside your project (5 min)
 
@@ -55,13 +60,13 @@ Never put secret values here: only references (`env:`, `file:`, `vault:`), see s
 claude mcp add qa-mcp \
   -e QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa" \
   -e QA_MCP_LOG_LEVEL=info \
-  -- uv run --directory ~/Development/_personal_project/mcp/qa_mcp qa-mcp
+  -- uv run --all-extras --directory ~/Development/_personal_project/mcp/qa_mcp qa-mcp
 ```
 
 - Several projects: `QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa:$HOME/Development/ticketing/qa"`.
 - Vault: also pass `-e VAULT_ADDR=... -e VAULT_TOKEN=...` (or `VAULT_ROLE_ID` / `VAULT_SECRET_ID`).
 - Copy the deny rules from qa-mcp's `.claude/settings.json` into your `~/.claude/settings.json`, so the agent can
-  never run `qa-mcp-cli approve` / `pending` (approvals stay a human action).
+  never run `qa-mcp-cli approve` / `pending` (approvals stay a human action). `qa-mcp-cli doctor` checks them.
 
 Check: start `claude` in your project, run `/mcp` (qa-mcp connected), then ask *"call qa-mcp readiness"*.
 
