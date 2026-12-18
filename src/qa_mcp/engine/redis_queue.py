@@ -20,14 +20,19 @@ class RedisQueue:
         stream: str = STREAM,
         group: str = GROUP,
         consumer: str = "worker",
-        min_idle_ms: int = 300_000,
+        min_idle_ms: int | None = None,
         block_ms: int = 5000,
+        stream_name: str | None = None,
     ) -> None:
         self.url = url or os.environ.get("QA_MCP_REDIS", "redis://localhost:6379/0")
-        self.stream = stream
+        self.stream = stream_name or os.environ.get("QA_MCP_JOB_STREAM", stream)
         self.group = group
         self.consumer = consumer
-        self.min_idle_ms = min_idle_ms
+        self.min_idle_ms = (
+            min_idle_ms
+            if min_idle_ms is not None
+            else int(os.environ.get("QA_MCP_CLAIM_IDLE_MS", "300000"))
+        )
         self.block_ms = block_ms
         self.redis = redis.from_url(self.url)
         self._put = 0

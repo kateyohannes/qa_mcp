@@ -159,7 +159,15 @@ async def test_notify_posts_the_summary(monkeypatch: pytest.MonkeyPatch, tmp_pat
 async def test_security_check_flags_idor(tmp_path: Path) -> None:
     env = tmp_path / "env.yaml"
     env.write_text(
-        "name: sec\nbase_urls: {order-svc: http://sec.test}\nconnections: {}\n",
+        "name: sec\nbase_urls: {order-svc: http://sec.test}\nconnections: {}\n"
+        "security:\n"
+        "  users:\n"
+        "    a: {login: {call: 'POST /auth/login', body: {username: alice}}}\n"
+        "    b: {login: {call: 'POST /auth/login', body: {username: bob}}}\n"
+        "  idor_resources:\n"
+        "    - {create: 'POST /orders', body: {event_id: 42, qty: 1},"
+        " id_path: $.id, read: 'GET /orders/{id}'}\n"
+        "  mass_assignment_fields: [role, is_admin, price]\n",
         encoding="utf-8",
     )
     owners: dict[int, str] = {}

@@ -39,6 +39,7 @@ Rules:
 The AI (or Jenkins) calls `start_run(suite, env)` → gets back a `run_id`, and that's all.
 The MCP runs the scenarios on its workers, arms the watchers, runs k6 and samples Docker
 stats. No LLM is involved, so runs are fast, repeatable and cheap.
+Baselines, map patches, and chaos wait for a person. `qa-mcp-cli pending` shows the code, and `qa-mcp-cli approve` checks it. Tool results do not include the code.
 
 ## ③ Analyze (AI)
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+import uuid
 from datetime import UTC, datetime
 
 import nats
@@ -133,6 +134,43 @@ async def test_nats_collects_a_publish() -> None:
         await client.drain()
         await watcher.close()
     assert any(getattr(event, "after", {}) == {"data": "hello"} for event in events)
+
+
+async def test_unacked_jetstream_message_is_not_consumed() -> None:
+    """BUG_NATS_NO_ACK: a durable consumer that does not ack fails consumed_by."""
+    client = await nats.connect(NATS, connect_timeout=2)
+    js = client.jetstream()
+    name = uuid.uuid4().hex[:8]
+    stream = f"qa{name}"
+    subject = f"qa.ack.{name}"
+    durable = "reader"
+    watcher = NatsWatcher("nats_main", NATS)
+    try:
+        await js.add_stream(name=stream, subjects=[subject])
+        cursor = await watcher.arm([subject], streams=[stream], consumers=[(stream, durable)])
+        await js.publish(subject, b"ticket")
+        sub = await js.pull_subscribe(subject, durable=durable, stream=stream)
+        pending = await sub.fetch(1, timeout=2)
+        events = await _until(lambda: watcher.collect(cursor, datetime.now(UTC)), limit_s=5)
+        fresh = [event for event in events if (event.raw or {}).get("consumed") is not True]
+        assert fresh
+        await pending[0].ack()
+        acked = await _until(
+            lambda: _consumed(watcher, cursor),
+            limit_s=5,
+        )
+        assert acked
+    finally:
+        await watcher.close()
+        await client.drain()
+
+
+async def _consumed(watcher: NatsWatcher, cursor: object) -> list[object]:
+    from qa_mcp.watchers.base import Cursor
+
+    assert isinstance(cursor, Cursor)
+    events = await watcher.collect(cursor, datetime.now(UTC))
+    return [event for event in events if (event.raw or {}).get("consumed") is True]
 
 
 async def test_docker_stats_reports_memory() -> None:

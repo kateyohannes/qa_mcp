@@ -58,7 +58,7 @@ class Engine:
         await self.store.create_run(
             run_id,
             suite=str(suite_path),
-            env=environment.name,
+            env=env_name,
             total=len(paths),
             triggered_by=triggered_by,
             git_sha=_git_sha(),
@@ -92,7 +92,7 @@ class Engine:
         await self.store.create_run(
             run_id,
             suite=load.load_test,
-            env=environment.name,
+            env=env_name,
             total=1,
             triggered_by=triggered_by,
             git_sha=_git_sha(),
@@ -102,11 +102,13 @@ class Engine:
         )
         return {"run_id": run_id}
 
-    async def set_baseline(self, run_id: str, ctx: Any | None = None) -> dict[str, Any]:
+    async def set_baseline(
+        self, run_id: str, ctx: Any | None = None, approval_id: str | None = None
+    ) -> dict[str, Any]:
         validate_run_id(run_id)
         from qa_mcp.approvals import gate
 
-        decision = await gate("set_baseline", run_id, ctx)
+        decision = await gate("set_baseline", run_id, ctx, approval_id)
         if isinstance(decision, dict):
             return decision
         await self._ensure()

@@ -27,7 +27,7 @@ Where the code differs from this guide (the code is correct):
 - aiokafka 0.15 `describe_consumer_groups` → members are on `response.groups[0]`.
 
 Open (see [fix prompt](../prompts/fix-code-audit-blockers.md) and [Phase 9](phase-9-journeys.md)):
-- ⬜ **B6**: Oracle is a **polled trigger table** (`qa_cdc`), not Debezium/LogMiner. NATS is a core subscriber (a `jetstream_consumed` helper exists but isn't used for `consumed_by`)
+- ✅ **B6**: a `cdc` connection reads Debezium envelopes from Kafka. NATS expectations with `stream` and `consumed_by` use JetStream `consumer_info`. `oracle_poll` remains the trigger-table fallback and `validate_service_map` warns when it is used. Debezium Connect is the `cdc` compose profile. The Oracle image stays in the default test bed; there is no separate `oracle` profile and no `@pytest.mark.oracle` purchase test yet.
 - ⬜ Correlation: `_narrow()` falls back to untraced events, which can give false passes under concurrency (Phase 9 fixes this for journeys)
 - ⬜ Multi-hop journeys must be written by hand (Phase 9)
 

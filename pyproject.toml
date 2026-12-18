@@ -1,6 +1,6 @@
 [project]
 name = "qa-mcp"
-version = "0.0.1"
+version = "0.2.0"
 description = "MCP server that runs deterministic QA across a multi-service system."
 readme = "README.md"
 authors = [
@@ -58,7 +58,10 @@ build-backend = "uv_build"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-markers = ["integration: needs testbed running"]
+markers = [
+    "integration: needs testbed running",
+    "oracle: needs the oracle compose profile and QA_MCP_ORACLE=1",
+]
 
 [tool.ruff]
 line-length = 100

@@ -1,7 +1,8 @@
 # Prompt: fix the 2026-12-17 code audit blockers
 
-> **Progress at `71d6ff4`:** H1, B3, B4, B2, B1, B5 done (H2 needs `ruff format` on `src/qa_mcp/reports/render.py`).
-> **Continue with: H2 (finish) → B7 → B6 → H3 → H4.** Also: stop returning the approval `code` in tool results (show it only in the CLI).
+> **Progress:** B1–B7 and H1–H4 are in the working tree at version 0.2.0. Tool results no longer include the approval code.
+> Still human: the 24-hour soak, three Jenkins nights, the real ticketing eval, the Claude Code deny rule, and the release tags.
+> Debezium Connect is the `cdc` profile. A purchase scenario does not yet assert `pg_cdc`, and there is no `@pytest.mark.oracle` test.
 >
 > Paste everything below the line into your coding agent (e.g. Claude Code) at the repo root,
 > or tell it: "Read and follow `docs/prompts/fix-code-audit-blockers.md`."

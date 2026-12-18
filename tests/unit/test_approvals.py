@@ -70,6 +70,7 @@ async def test_inject_does_nothing_until_approved(
     monkeypatch.setattr("qa_mcp.ext.inject.subprocess.run", boom)
     waiting = await inject_failure(str(env), "box", "stop", "1s")
     assert waiting["status"] == "approval_required"
+    assert "code" not in waiting
     preapprove("inject_failure", f"{env}:box:stop:1s")
     monkeypatch.setattr(
         "qa_mcp.ext.inject.subprocess.run",
@@ -108,5 +109,6 @@ def test_patch_approval_does_not_apply_a_different_patch(tmp_path: Path) -> None
     preapprove("apply_map_patch", str(first["patch_id"]))
     waiting = apply_map_patch(str(second["patch_id"]))
     assert waiting["status"] == "approval_required"
+    assert "code" not in waiting
     saved = subprocess_map.read_text(encoding="utf-8")
     assert "order.created" in saved

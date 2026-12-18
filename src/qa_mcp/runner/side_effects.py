@@ -13,6 +13,7 @@ from qa_mcp.config.models import (
     Environment,
     KafkaExpect,
     LogExpect,
+    NatsExpect,
     RabbitExpect,
     RedisExpect,
     Step,
@@ -38,7 +39,9 @@ class Armed:
 
 def has_side_effects(step: Step) -> bool:
     expect = step.expect
-    return bool(expect.db or expect.kafka or expect.redis or expect.rabbit or expect.logs)
+    return bool(
+        expect.db or expect.kafka or expect.redis or expect.rabbit or expect.nats or expect.logs
+    )
 
 
 async def arm_side_effects(
@@ -60,8 +63,10 @@ async def arm_side_effects(
                 opened = await hub.open_mongo(expect.source, environment, resolver)
             elif kind == "mysql":
                 opened = await hub.open_mysql(expect.source, environment, resolver)
-            elif kind == "oracle":
+            elif kind in {"oracle", "oracle_poll"}:
                 opened = await hub.open_oracle(expect.source, environment, resolver)
+            elif kind == "cdc":
+                opened = await hub.open_cdc(expect.source, environment, resolver)
             else:
                 opened = await hub.open_postgres(expect.source, environment, resolver)
             cursors.append((opened, await opened.arm([expect.table])))
@@ -76,6 +81,22 @@ async def arm_side_effects(
         if step.expect.rabbit:
             rabbit = await hub.open_rabbit(environment, resolver)
             cursors.append((rabbit, await rabbit.arm([item.queue for item in step.expect.rabbit])))
+        if step.expect.nats:
+            nats_watcher = await hub.open_nats(environment, resolver)
+            cursors.append(
+                (
+                    nats_watcher,
+                    await nats_watcher.arm(
+                        [item.subject for item in step.expect.nats],
+                        streams=[item.stream for item in step.expect.nats if item.stream],
+                        consumers=[
+                            (item.stream, item.consumed_by)
+                            for item in step.expect.nats
+                            if item.stream and item.consumed_by
+                        ],
+                    ),
+                )
+            )
     except Exception as exc:
         raise RuntimeError(f"watcher arm failed: {exc}") from exc
     return Armed(cursors=cursors, since=time.time(), kafka=kafka, logs=list(step.expect.logs))
@@ -92,8 +113,10 @@ async def collect_side_effects(
     window = 2.0
     if step.expect.kafka:
         window = max(parse_duration(item.within) for item in step.expect.kafka)
-    if step.expect.rabbit:
-        window = max(window, 12.0)
+        if step.expect.rabbit:
+            window = max(window, 12.0)
+        if step.expect.nats:
+            window = max(window, max(parse_duration(item.within) for item in step.expect.nats))
     deadline = time.monotonic() + window
     quiet = 0
     reports: list[EffectReport] = []
@@ -151,6 +174,8 @@ def evaluate(
         reports.append(_redis(redis_expect, events, trace_id, context, secret))
     for rabbit_expect in step.expect.rabbit:
         reports.append(_rabbit(rabbit_expect, events))
+    for nats_expect in step.expect.nats:
+        reports.append(_nats(nats_expect, events))
     for log_expect in step.expect.logs:
         reports.append(_logs(log_expect, events))
     return reports
@@ -241,6 +266,23 @@ def _redis(
     ]
     matched = _narrow(pool, trace_id)
     return _report(label, bool(matched), matched, [event for event in pool if event not in matched])
+
+
+def _nats(expect: NatsExpect, events: list[ChangeEvent]) -> EffectReport:
+    label = f"nats {expect.subject}"
+    if expect.consumed_by:
+        label += f" consumed_by {expect.consumed_by}"
+    matched = [
+        event
+        for event in events
+        if event.kind == "nats" and event.entity == expect.subject and event.op == "publish"
+    ]
+    met = bool(matched)
+    if expect.consumed_by:
+        met = met and all(
+            isinstance(event.raw, dict) and event.raw.get("consumed") is True for event in matched
+        )
+    return _report(label, met, matched, [])
 
 
 def _rabbit(expect: RabbitExpect, events: list[ChangeEvent]) -> EffectReport:

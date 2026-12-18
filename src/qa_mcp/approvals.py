@@ -18,7 +18,28 @@ _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _TTL = timedelta(minutes=15)
 
 
-def request_sync(action: str, target: str) -> dict[str, Any]:
+def _for_tool(pending: dict[str, Any]) -> dict[str, Any]:
+    """Tool results name the approval. The code is only printed by the CLI."""
+    return {key: value for key, value in pending.items() if key != "code"}
+
+
+def request_sync(action: str, target: str, approval_id: str | None = None) -> dict[str, Any]:
+    if approval_id:
+        existing = lookup_sync(approval_id)
+        if (
+            existing
+            and existing["action"] == action
+            and existing["target"] == target
+            and existing["status"] == "pending"
+        ):
+            return {
+                "status": "approval_required",
+                "approval_id": approval_id,
+                "code": existing["code"],
+                "action": action,
+                "target": target,
+                "how": f"qa-mcp-cli approve {approval_id}",
+            }
     approval_id = uuid.uuid4().hex
     code = f"{_chunk()}-{_chunk()}"
     now = datetime.now(UTC)
@@ -57,14 +78,38 @@ def approve_sync(approval_id: str, code: str, approved_by: str) -> None:
         )
 
 
-def consume_sync(action: str, target: str) -> str | None:
+def lookup_sync(approval_id: str) -> dict[str, str] | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        return None
+    return {key: str(row[key]) for key in row.keys()}
+
+
+def pending_sync() -> list[dict[str, str]]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM approvals WHERE status = 'pending' ORDER BY created_at"
+        ).fetchall()
+    return [{key: str(row[key]) for key in row.keys()} for row in rows]
+
+
+def consume_sync(action: str, target: str, approval_id: str | None = None) -> str | None:
     """Return the approving user, or None when nobody has approved this target yet."""
     now = datetime.now(UTC).isoformat()
     with _connect() as conn:
-        rows = conn.execute(
-            "SELECT * FROM approvals WHERE action = ? AND target = ? ORDER BY created_at",
-            (action, target),
-        ).fetchall()
+        if approval_id:
+            row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+            if row is None:
+                raise PermissionError("unknown approval")
+            if row["action"] != action or row["target"] != target:
+                raise PermissionError("approval target does not match")
+            rows = [row]
+        else:
+            rows = conn.execute(
+                "SELECT * FROM approvals WHERE action = ? AND target = ? ORDER BY created_at",
+                (action, target),
+            ).fetchall()
         approved = [row for row in rows if row["status"] == "approved"]
         if not approved:
             if any(row["status"] == "consumed" for row in rows):
@@ -86,19 +131,21 @@ def preapprove(action: str, target: str, approved_by: str = "test") -> None:
     approve_sync(str(pending["approval_id"]), str(pending["code"]), approved_by)
 
 
-async def gate(action: str, target: str, ctx: Any | None = None) -> str | dict[str, Any]:
+async def gate(
+    action: str, target: str, ctx: Any | None = None, approval_id: str | None = None
+) -> str | dict[str, Any]:
     try:
-        granted = await asyncio.to_thread(consume_sync, action, target)
+        granted = await asyncio.to_thread(consume_sync, action, target, approval_id)
     except PermissionError as exc:
         return {"ok": False, "error": str(exc)}
     if granted:
         return granted
-    pending = await asyncio.to_thread(request_sync, action, target)
+    pending = await asyncio.to_thread(request_sync, action, target, approval_id)
     if ctx is not None:
         accepted = await _elicit(ctx, pending)
         if isinstance(accepted, str):
             return accepted
-    return pending
+    return _for_tool(pending)
 
 
 def _chunk() -> str:

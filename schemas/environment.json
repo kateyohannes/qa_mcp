@@ -8,6 +8,8 @@
             "postgres",
             "mongo",
             "oracle",
+            "oracle_poll",
+            "cdc",
             "mysql",
             "kafka",
             "nats",
@@ -27,6 +29,10 @@
           "default": true,
           "title": "Read Only",
           "type": "boolean"
+        },
+        "options": {
+          "type": "object",
+          "title": "Options"
         }
       },
       "required": [
@@ -88,6 +94,10 @@
       "default": false,
       "title": "Strict Drift",
       "type": "boolean"
+    },
+    "security": {
+      "type": "object",
+      "title": "Security"
     },
     "concurrency_per_service": {
       "additionalProperties": {

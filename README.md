@@ -5,8 +5,10 @@ databases, message brokers, caches, containers and secret stores. It reads OpenA
 runs API, functional, load and performance tests, and gives the results to an AI agent
 for analysis.
 
-> **Status (revalidated at `71d6ff4`, 2026-12-17): safety blockers B1–B5 fixed. B6/B7 + hygiene open. Phase 9 (journeys) ready to start.**
-> Details: [docs/AUDIT.md](docs/AUDIT.md) (last section). Setup: [docs/START-HERE.md](docs/START-HERE.md).
+> **Status (0.2.0): audit blockers B1–B7 and hygiene H1–H4 are in the tree.** This is not a v1.0 tag. The 24-hour soak, three Jenkins nights, the real ticketing eval, and the Claude Code deny rule for `qa-mcp-cli approve` are still human tasks.
+> Details: [docs/AUDIT.md](docs/AUDIT.md). Setup: [docs/START-HERE.md](docs/START-HERE.md).
+
+Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
 
 ## Core idea
 

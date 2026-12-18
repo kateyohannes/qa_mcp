@@ -83,7 +83,10 @@ async def _buy() -> int:
 
 
 async def test_schemathesis_finds_negative_qty_500() -> None:
+    from qa_mcp.spec.openapi import load_openapi
+
     _seed([42], available=5000)
+    load_openapi("order-svc", "http://127.0.0.1:8001/openapi.json")
     result = await run_schemathesis("order-svc", ENV, max_examples=15, checks="all", path="/orders")
     blob = " ".join(item["detail"] + item.get("curl", "") for item in result["failures"])
     assert result["ok"] is False

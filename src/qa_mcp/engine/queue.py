@@ -56,4 +56,8 @@ def queue_for(run_id: str) -> JobQueue:
         return InProcessQueue()
     from qa_mcp.engine.redis_queue import RedisQueue
 
-    return RedisQueue(consumer=f"engine-{run_id[:8]}", block_ms=200)
+    return RedisQueue(
+        consumer=f"engine-{run_id[:8]}",
+        block_ms=200,
+        stream_name=os.environ.get("QA_MCP_JOB_STREAM"),
+    )

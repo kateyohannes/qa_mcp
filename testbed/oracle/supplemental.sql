@@ -1,0 +1,4 @@
+-- Dev fallback notes for the oracle profile. The running watcher is oracle_poll
+-- (a trigger on qa_cdc). Debezium Oracle needs archivelog and supplemental logging:
+-- ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;
+-- ALTER DATABASE FORCE LOGGING;

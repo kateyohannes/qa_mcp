@@ -4,6 +4,8 @@ import asyncio
 import json
 from typing import Any
 
+import httpx
+
 from qa_mcp.config.load import load_environment
 from qa_mcp.ids import validate_service
 from qa_mcp.paths import fuzz_file
@@ -77,10 +79,21 @@ def _collect(events: Any) -> list[dict[str, str]]:
     return found[:20]
 
 
-def _execute(base: str, max_examples: int, path: str | None) -> list[dict[str, str]]:
+def _execute(
+    source: str,
+    base: str,
+    max_examples: int,
+    path: str | None,
+    headers: dict[str, str],
+) -> list[dict[str, str]]:
     import schemathesis
 
-    schema = schemathesis.openapi.from_url(f"{base}/openapi.json", timeout=10)
+    if source.startswith(("http://", "https://")):
+        schema = schemathesis.openapi.from_url(source, timeout=10)
+    else:
+        schema = schemathesis.openapi.from_path(source)
+    if headers:
+        schema.config.headers = headers
     schema = _prepare(schema, base, max_examples, path)
     return _collect(schemathesis.engine.from_schema(schema).execute())
 
@@ -100,8 +113,14 @@ async def run_schemathesis(
     from qa_mcp.policy import Action, require
 
     require(environment, Action.FUZZ)
+    from qa_mcp.spec.openapi import SPECS
+
+    loaded = SPECS.get(service)
+    if loaded is None:
+        raise ValueError("openapi spec is not loaded")
     base = environment.base_urls[service].rstrip("/")
-    failures = await asyncio.to_thread(_execute, base, max_examples, path)
+    headers = await _auth_header(environment, base)
+    failures = await asyncio.to_thread(_execute, loaded.source, base, max_examples, path, headers)
     evidence = fuzz_file(service)
     evidence.parent.mkdir(parents=True, exist_ok=True)
     evidence.write_text(json.dumps({"failures": failures}, indent=2), encoding="utf-8")
@@ -111,3 +130,15 @@ async def run_schemathesis(
         "evidence": str(evidence),
         "examples": max_examples,
     }
+
+
+async def _auth_header(environment: Any, base: str) -> dict[str, str]:
+    config = environment.security
+    if config is None or "a" not in config.users:
+        return {}
+    from qa_mcp.ext.security import _header, _token
+    from qa_mcp.secrets.resolver import SecretResolver
+
+    async with httpx.AsyncClient(base_url=base, timeout=10) as http:
+        token = await _token(http, config.users["a"], environment, SecretResolver())
+    return _header(config.auth_header, token)

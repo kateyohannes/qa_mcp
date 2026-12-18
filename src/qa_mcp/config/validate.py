@@ -111,7 +111,12 @@ def validate_service_map_text(yaml_text: str) -> ValidationResult:
             )
     if errors:
         return {"ok": False, "errors": errors}
-    return {"ok": True}
+    result: ValidationResult = {"ok": True}
+    if "oracle_poll" in yaml_text or re.search(r"kind:\s*oracle\b", yaml_text):
+        result["warnings"] = [
+            "oracle_poll is a dev fallback only; use a cdc connection for Debezium"
+        ]
+    return result
 
 
 def _overlap_errors(service_map: ServiceMap) -> list[dict[str, str]]:

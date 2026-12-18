@@ -43,11 +43,7 @@ def _recreate_order(slow_ms: int) -> None:
 
 
 async def _run(engine: Engine) -> str:
-    started = await engine.start_load(
-        str(ROOT / "load" / "purchase_smoke.yaml"),
-        str(ROOT / "examples" / "environments" / "perf.yaml"),
-        "test",
-    )
+    started = await engine.start_load("purchase_smoke", "perf", "test")
     await engine.wait(started["run_id"])
     return str(started["run_id"])
 

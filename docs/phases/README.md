@@ -3,9 +3,9 @@
 Each file is a complete guide for one phase: **build steps → tests → confirmation checklist**.
 Don't start a phase until the previous phase's checklist is fully ticked.
 
-**Current state (revalidated at `71d6ff4`, 2026-12-17):** phases 0–8 are implemented. Each file starts with an
-**Implementation status** block. Audit blockers B1–B5 + H1 are ✅ fixed. B6, B7, H3, H4 are open
-([fix prompt](../prompts/fix-code-audit-blockers.md)). Phase 9 is not started and is ready ([prompt](../prompts/phase-9-journey-testing.md)).
+**Current state (0.2.0):** phases 0–8 are implemented. Audit blockers B1–B7 and hygiene H1–H4 are in the tree.
+The 24-hour soak, three Jenkins nights, the real ticketing eval, the Claude Code deny rule, and the release tags are still human work.
+Phase 9 is not started ([prompt](../prompts/phase-9-journey-testing.md)).
 
 | Phase | File | Weeks | Result |
 |---|---|---|---|

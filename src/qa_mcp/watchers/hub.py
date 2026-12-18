@@ -9,6 +9,7 @@ from qa_mcp.config.models import Connection, Environment
 from qa_mcp.secrets.redact import REDACTOR
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.base import Cursor
+from qa_mcp.watchers.cdc import CdcWatcher
 from qa_mcp.watchers.kafka import KafkaWatcher
 from qa_mcp.watchers.mongo import MongoWatcher
 from qa_mcp.watchers.mysql import MysqlBinlogWatcher
@@ -31,6 +32,7 @@ class Hub:
         self.oracle: dict[str, OracleWatcher] = {}
         self.nats: dict[str, NatsWatcher] = {}
         self.rabbit: dict[str, RabbitWatcher] = {}
+        self.cdc: dict[str, CdcWatcher] = {}
         self._open = asyncio.Lock()
 
     async def open_postgres(
@@ -130,6 +132,25 @@ class Hub:
                 self.rabbit[name] = watcher
             return watcher
 
+    async def open_cdc(
+        self, name: str, environment: Environment, resolver: SecretResolver
+    ) -> CdcWatcher:
+        async with self._open:
+            watcher = self.cdc.get(name)
+            if watcher is None:
+                connection = _connection(environment, name)
+                options = connection.options
+                prefix = str(options.get("topic_prefix") or "cdc")
+                column = options.get("trace_column")
+                watcher = CdcWatcher(
+                    name,
+                    reveal(connection.url, environment, resolver),
+                    prefix=prefix,
+                    trace_column=str(column) if isinstance(column, str) else None,
+                )
+                self.cdc[name] = watcher
+            return watcher
+
     async def open_nats(self, environment: Environment, resolver: SecretResolver) -> NatsWatcher:
         async with self._open:
             name, connection = _one(environment, "nats")
@@ -152,6 +173,7 @@ class Hub:
             *self.oracle.values(),
             *self.nats.values(),
             *self.rabbit.values(),
+            *self.cdc.values(),
         ]
         for watcher in opened:
             await watcher.close()
@@ -163,6 +185,7 @@ class Hub:
         self.oracle.clear()
         self.nats.clear()
         self.rabbit.clear()
+        self.cdc.clear()
 
 
 def reveal(url: str, environment: Environment, resolver: SecretResolver) -> str:

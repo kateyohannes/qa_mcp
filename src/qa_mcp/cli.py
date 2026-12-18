@@ -29,13 +29,35 @@ def run(
 
 
 @app.command()
+def pending() -> None:
+    """Print pending approval codes. Requires a terminal. Not an MCP tool."""
+    from qa_mcp.approvals import pending_sync
+
+    if not sys.stdin.isatty():
+        typer.echo("pending requires a terminal", err=True)
+        raise typer.Exit(2)
+    rows = pending_sync()
+    if not rows:
+        typer.echo("no pending approvals")
+        return
+    for row in rows:
+        typer.echo(f"{row['id']} {row['action']} {row['target']} code={row['code']}")
+
+
+@app.command()
 def approve(approval_id: str) -> None:
     """Confirm one approval by typing its code. Requires a terminal."""
-    from qa_mcp.approvals import approve_sync
+    from qa_mcp.approvals import approve_sync, lookup_sync
 
     if not sys.stdin.isatty():
         typer.echo("approve requires a terminal", err=True)
         raise typer.Exit(2)
+    row = lookup_sync(approval_id)
+    if row is None:
+        typer.echo("unknown approval", err=True)
+        raise typer.Exit(2)
+    typer.echo(f"action: {row['action']}")
+    typer.echo(f"target: {row['target']}")
     code = input("approval code: ")
     try:
         approve_sync(approval_id, code, getpass.getuser())
@@ -62,6 +84,21 @@ def soak(seconds: float = typer.Option(86400, "--seconds")) -> None:
     count = len(samples) if isinstance(samples, list) else 0
     typer.echo(f"soak seconds={seconds:g} samples={count} grew={grew}")
     raise typer.Exit(1 if grew else 0)
+
+
+@app.command()
+def prune(
+    keep_days: int = typer.Option(14, "--keep-days"),
+    keep_last: int = typer.Option(50, "--keep-last"),
+    dry_run: bool = typer.Option(False, "--dry-run"),
+) -> None:
+    """Delete old run reports. Baselines, pending patches, and live runs stay."""
+    from qa_mcp.reports.prune import prune_reports
+
+    result = prune_reports(keep_days=keep_days, keep_last=keep_last, dry_run=dry_run)
+    deleted = result["deleted"]
+    count = len(deleted) if isinstance(deleted, list) else 0
+    typer.echo(f"prune deleted={count} dry_run={dry_run}")
 
 
 @app.command()

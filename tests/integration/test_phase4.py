@@ -1,5 +1,6 @@
 """Phase 4: the purchase suite passes, and one bug becomes one failure group."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,8 @@ async def test_purchase_suite_passes() -> None:
 
 async def test_payment_down_is_one_group(tmp_path: Path) -> None:
     await _recreate("BUG_PAYMENT_NO_CONSUME")
+    previous = os.environ.get("QA_MCP_SANDBOX_ROOTS")
+    os.environ["QA_MCP_SANDBOX_ROOTS"] = str(tmp_path)
     try:
         _copies(tmp_path, 50)
         _seed([1000 + index for index in range(50)])
@@ -74,4 +77,8 @@ async def test_payment_down_is_one_group(tmp_path: Path) -> None:
         assert evidence["logs"]["payment-svc"]
         assert any("payment-svc" in flow for flow in evidence["related_flow"])
     finally:
+        if previous is None:
+            os.environ.pop("QA_MCP_SANDBOX_ROOTS", None)
+        else:
+            os.environ["QA_MCP_SANDBOX_ROOTS"] = previous
         await _recreate(None)

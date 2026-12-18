@@ -20,7 +20,8 @@ Where the code differs: Redis Streams queue (not NATS). Ephemeral isolation retu
 - ✅ B5 fixed (`33d09e7`): one shared stream `qa:jobs`. The run is finalized once, from the store.
 - ✅ B2 / B1 fixed: one policy module, and human approvals for gated tools.
 - ⬜ **Human tasks:** 24h soak (`docs/evals/soak.png`), 3 unattended Jenkins nights, Claude Code deny rule for `qa-mcp-cli approve`, `v1.0.0` tag.
-- ⬜ The B5 integration test (external `qa-worker` processes completing a run) hasn't been re-run in an audit. Run `pytest -m integration` on the test bed.
+- ✅ `tests/integration/test_external_workers.py` starts two `qa-worker` processes, runs a 50-scenario suite, kills one worker, and checks the run finishes once with a report.
+- ✅ H3: `qa-mcp-cli prune` keeps baselined and running reports and rotates `audit.jsonl`.
 
 ---
 

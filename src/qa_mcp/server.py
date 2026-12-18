@@ -279,9 +279,11 @@ def get_perf_summary(run_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
-async def set_baseline(run_id: str, ctx: Context | None = None) -> dict[str, Any]:
+async def set_baseline(
+    run_id: str, ctx: Context | None = None, approval_id: str | None = None
+) -> dict[str, Any]:
     """Store this run's per-step p95 as the baseline after a person approves it."""
-    return await get_engine().set_baseline(run_id, ctx)
+    return await get_engine().set_baseline(run_id, ctx, approval_id)
 
 
 @mcp.tool()
@@ -361,9 +363,9 @@ def propose_map_patch(
 
 @mcp.tool()
 @guarded
-def apply_map_patch(patch_id: str) -> dict[str, Any]:
+def apply_map_patch(patch_id: str, approval_id: str | None = None) -> dict[str, Any]:
     """Apply a stored map patch after a person approves that patch, then commit the map."""
-    return commit_map_patch(patch_id)
+    return commit_map_patch(patch_id, approval_id)
 
 
 @mcp.tool()
@@ -436,9 +438,12 @@ async def arm_watchers(env: str, spec: str) -> dict[str, Any]:
             elif connection.kind == "mysql":
                 mysql = await hub.open_mysql(str(name), environment, resolver)
                 armed.append((mysql, await mysql.arm(names)))
-            elif connection.kind == "oracle":
+            elif connection.kind in {"oracle", "oracle_poll"}:
                 oracle = await hub.open_oracle(str(name), environment, resolver)
                 armed.append((oracle, await oracle.arm(names)))
+            elif connection.kind == "cdc":
+                cdc = await hub.open_cdc(str(name), environment, resolver)
+                armed.append((cdc, await cdc.arm(names)))
             elif connection.kind == "nats":
                 nats_watcher = await hub.open_nats(environment, resolver)
                 armed.append((nats_watcher, await nats_watcher.arm(names)))
@@ -535,9 +540,10 @@ async def inject_failure(
     action: str,
     duration: str,
     ctx: Context | None = None,
+    approval_id: str | None = None,
 ) -> dict[str, object]:
     """Stop, pause, restart, or delay a container, then restore it. Refused on production."""
-    return await inject_container_failure(env, container, action, duration, ctx)
+    return await inject_container_failure(env, container, action, duration, ctx, approval_id)
 
 
 @mcp.tool()

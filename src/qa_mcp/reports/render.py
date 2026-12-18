@@ -76,9 +76,11 @@ def junit_xml(payload: dict[str, Any]) -> str:
             )
             if not step["ok"]:
                 failures = step.get("failures") or []
-                message = "; ".join(
-                    f"{item.get('kind')}: {item.get('detail')}" for item in failures
-                ) or scenario.get("error") or "failed"
+                message = (
+                    "; ".join(f"{item.get('kind')}: {item.get('detail')}" for item in failures)
+                    or scenario.get("error")
+                    or "failed"
+                )
                 case.add_failure_info(message=message, output=message)
             cases.append(case)
         if not cases and not scenario["ok"]:

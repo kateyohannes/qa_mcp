@@ -19,6 +19,7 @@ class Connection(Strict):
         "postgres",
         "mongo",
         "oracle",
+        "oracle_poll",
         "mysql",
         "kafka",
         "nats",
@@ -26,10 +27,39 @@ class Connection(Strict):
         "rabbit",
         "docker",
         "vault",
+        "cdc",
     ]
     # May contain secret refs: postgres://{{secret:db_user}}:{{secret:db_pass}}@host/db
     url: str
     read_only: bool = True
+    options: dict[str, object] = Field(default_factory=dict)
+
+
+class LoginCall(Strict):
+    call: str
+    body: dict[str, object] = Field(default_factory=dict)
+    extract: str = "$.access_token"
+
+
+class SecurityUser(Strict):
+    login: LoginCall | None = None
+    token: str | None = None
+
+
+class IdorResource(Strict):
+    create: str
+    body: dict[str, object] = Field(default_factory=dict)
+    id_path: str = "$.id"
+    read: str
+    update: str | None = None
+    delete: str | None = None
+
+
+class SecurityConfig(Strict):
+    users: dict[str, SecurityUser]
+    auth_header: str = "Authorization: Bearer {token}"
+    idor_resources: list[IdorResource] = Field(default_factory=list)
+    mass_assignment_fields: list[str] = Field(default_factory=list)
 
 
 class Environment(Strict):
@@ -43,6 +73,7 @@ class Environment(Strict):
     is_production: bool = False
     strict_drift: bool = False
     concurrency_per_service: dict[str, int] = Field(default_factory=dict)
+    security: SecurityConfig | None = None
 
 
 class DbExpect(Strict):
@@ -71,6 +102,14 @@ class RabbitExpect(Strict):
     op: Literal["ack"] = "ack"
 
 
+class NatsExpect(Strict):
+    subject: str
+    stream: str | None = None
+    consumed_by: str | None = None
+    within: str = "5s"
+    match: dict[str, object] = Field(default_factory=dict)
+
+
 class LogExpect(Strict):
     container: str
     no_match: str | None = None
@@ -86,6 +125,7 @@ class Expect(Strict):
     kafka: list[KafkaExpect] = Field(default_factory=list)
     redis: list[RedisExpect] = Field(default_factory=list)
     rabbit: list[RabbitExpect] = Field(default_factory=list)
+    nats: list[NatsExpect] = Field(default_factory=list)
     logs: list[LogExpect] = Field(default_factory=list)
 
 

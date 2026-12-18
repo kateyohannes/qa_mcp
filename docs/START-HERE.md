@@ -1,6 +1,6 @@
 # Start here: readiness checklist
 
-**Status (2026-12-17):** the design is complete and audited ([AUDIT.md](AUDIT.md)). **Ready to start Phase 0.**
+**Status (0.2.0):** phases 0–8 are implemented. See [AUDIT.md](AUDIT.md). The 24-hour soak, Jenkins nights, the real ticketing eval, the Claude Code deny rule, and the release tags are still human work.
 
 ## 1. Install prerequisites (macOS)
 

@@ -115,6 +115,7 @@ async def inject_failure(
     action: str,
     duration: str,
     ctx: Any | None = None,
+    approval_id: str | None = None,
 ) -> dict[str, object]:
     """Hold a container outage for `duration`, then restore it."""
     environment = load_environment(env)
@@ -123,7 +124,12 @@ async def inject_failure(
     require(environment, Action.CHAOS)
     from qa_mcp.approvals import gate
 
-    decision = await gate("inject_failure", f"{env}:{container}:{action}:{duration}", ctx)
+    decision = await gate(
+        "inject_failure",
+        f"{env}:{container}:{action}:{duration}",
+        ctx,
+        approval_id,
+    )
     if isinstance(decision, dict):
         return decision
     chaos = ChaosHook.model_validate(

@@ -63,16 +63,16 @@ def propose_map_patch(
     return {"ok": True, "patch_id": patch_id, "diff": diff, "rationale": rationale}
 
 
-def apply_map_patch(patch_id: str) -> dict[str, Any]:
+def apply_map_patch(patch_id: str, approval_id: str | None = None) -> dict[str, Any]:
     """Apply a stored patch after a person has approved this patch id."""
-    from qa_mcp.approvals import consume_sync, request_sync
+    from qa_mcp.approvals import _for_tool, consume_sync, request_sync
 
     try:
-        granted = consume_sync("apply_map_patch", patch_id)
+        granted = consume_sync("apply_map_patch", patch_id, approval_id)
     except PermissionError as exc:
         return {"ok": False, "error": str(exc)}
     if not granted:
-        return request_sync("apply_map_patch", patch_id)
+        return _for_tool(request_sync("apply_map_patch", patch_id, approval_id))
     record = _load_pending(patch_id)
     path = Path(str(record["map_path"]))
     original = yaml.safe_load(path.read_text(encoding="utf-8"))

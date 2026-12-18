@@ -14,6 +14,19 @@ def jetstream_consumed(ack_floor: int, seq: int) -> bool:
     return ack_floor >= seq
 
 
+def mark_consumed(
+    event: ChangeEvent, ack_floor: int, seq: int, pending: int | None = None
+) -> ChangeEvent:
+    """Record whether a JetStream consumer has acked this sequence."""
+    raw = dict(event.raw or {})
+    raw["consumed"] = jetstream_consumed(ack_floor, seq)
+    raw["seq"] = seq
+    if pending is not None:
+        raw["num_pending"] = pending
+    event.raw = raw
+    return event
+
+
 class NatsWatcher:
     name = "nats"
 
@@ -22,25 +35,47 @@ class NatsWatcher:
         self.url = url
         self.ring = Ring()
         self._client: Any = None
+        self._js: Any = None
         self._subjects: set[str] = set()
+        self._floors: dict[str, int] = {}
+        self._seen: set[tuple[str, int]] = set()
+        self._consumers: list[tuple[str, str]] = []
 
     async def start(self) -> None:
         if self._client is not None or not self.url:
             return
         self._client = await nats.connect(self.url, connect_timeout=2)
 
-    async def arm(self, entities: list[str]) -> Cursor:
+    async def arm(
+        self,
+        entities: list[str],
+        *,
+        streams: list[str] | None = None,
+        consumers: list[tuple[str, str]] | None = None,
+    ) -> Cursor:
         await self.start()
         client = self._client
-        if client is not None:
+        named = [item for item in (streams or []) if item]
+        if named and client is not None:
+            self._js = client.jetstream()
+            for stream in named:
+                info = await self._js.stream_info(stream)
+                self._floors[stream] = int(info.state.last_seq)
+        elif client is not None:
             for subject in entities:
                 if subject in self._subjects:
                     continue
                 await client.subscribe(subject, cb=self._on_message)
                 self._subjects.add(subject)
-        return Cursor(watcher=self.name, position={"seq": self.ring.seq, "entities": entities})
+        self._consumers = list(consumers or [])
+        return Cursor(
+            watcher=self.name,
+            position={"seq": self.ring.seq, "entities": entities, "streams": named},
+        )
 
     async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
+        await self._read_after_floor()
+        await self._apply_acks()
         start = position_int(cursor.position, "seq")
         raw = cursor.position.get("entities")
         names = {str(item) for item in raw} if isinstance(raw, list) else set()
@@ -49,6 +84,52 @@ class NatsWatcher:
             for event in self.ring.since(start)
             if event.ts <= until and (not names or event.entity in names)
         ]
+
+    async def _read_after_floor(self) -> None:
+        js = self._js
+        if js is None:
+            return
+        for stream, floor in list(self._floors.items()):
+            info = await js.stream_info(stream)
+            last = int(info.state.last_seq)
+            for seq in range(floor + 1, last + 1):
+                if (stream, seq) in self._seen:
+                    continue
+                try:
+                    msg = await js.get_msg(stream, seq=seq)
+                except Exception:
+                    continue
+                self._seen.add((stream, seq))
+                data = bytes(msg.data).decode("utf-8", errors="replace")[:500]
+                self.ring.append(
+                    ChangeEvent(
+                        source=self.name,
+                        kind="nats",
+                        entity=str(msg.subject),
+                        op="publish",
+                        after={"data": data},
+                        ts=datetime.now(UTC),
+                        raw={"seq": seq, "stream": stream},
+                    )
+                )
+
+    async def _apply_acks(self) -> None:
+        js = self._js
+        if js is None:
+            return
+        for stream, durable in self._consumers:
+            try:
+                info = await js.consumer_info(stream, durable)
+            except Exception:
+                continue
+            floor = int(info.ack_floor.stream_seq)
+            pending = int(info.num_pending)
+            for event in self.ring.since(0):
+                raw = event.raw or {}
+                seq = raw.get("seq")
+                if raw.get("stream") != stream or not isinstance(seq, int):
+                    continue
+                mark_consumed(event, floor, seq, pending)
 
     async def close(self) -> None:
         client = self._client

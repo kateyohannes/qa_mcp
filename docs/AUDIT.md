@@ -120,7 +120,7 @@ Commits `c3a42ea`..`258130e`. About 12k lines in `src/` + `tests/`, 40 MCP tools
 - Phase 4: evals were run on the **demo** services, not a real ticketing flow
 - Phase 7: 24h soak, 3 unattended Jenkins nights, `docs/evals/soak.png`
 - Phase 8: MySQL and RabbitMQ bug rows, Pact, and Slack/Telegram/email notifications are in the tree. The 24h soak is still open.
-- No `v0.1.0-mvp` / `v1.0.0` git tags. Package version is still `0.0.1`
+- No `v0.1.0-mvp` / `v1.0.0` git tags. Package version is `0.2.0`
 
 ### Hygiene
 - Default unit tests to `QA_MCP_QUEUE=memory` in `tests/conftest.py`. Skip k6 tests when k6 isn't installed
@@ -154,19 +154,14 @@ Found and fixed along the way: `.gitignore` `reports/` also ignored `src/qa_mcp/
 | B4 allowlists | ✅ | `6f14f96` |
 | B2 policy for every tool | ✅ (registry test `tests/unit/test_policy.py`) | `7318c8a` |
 | B1 human approvals | ✅, see the note below | `1b7e45f` |
-| B5 one job stream | ✅ code; **integration not re-run in audit** | `33d09e7` |
+| B5 one job stream | ✅ two external workers, 50 scenarios, reclaim | `33d09e7` plus `tests/integration/test_external_workers.py` |
 | H2 lint/format | ⚠️ 1 file still unformatted | `71d6ff4` |
-| B7 generic security/fuzz | ⬜ open | — |
-| B6 Oracle CDC via Debezium, NATS JetStream | ⬜ open | — |
-| H3 reports retention | ⬜ open | — |
-| H4 version 0.2.0 + CHANGELOG | ⬜ open (still `0.0.1`) | — |
+| B7 generic security/fuzz | ✅ config-driven; demo values live in `examples/environments/local.yaml` | this change |
+| B6 CDC + NATS consumed_by | ✅ `cdc` watcher and JetStream ack check. Debezium Connect is the `cdc` compose profile. `oracle_poll` stays the dev fallback | this change |
+| H3 reports retention | ✅ `qa-mcp-cli prune` | this change |
+| H4 version 0.2.0 | ✅ `CHANGELOG.md` | this change |
 
-**B1 note:** the approval `code` is returned in the tool result, so the AI can see it. That's acceptable because the gate is
-`qa-mcp-cli approve` requiring an interactive TTY. But an agent with a shell could still run it in a pseudo-terminal, or
-write to the approvals DB directly. **Required human setup:** a Claude Code deny rule for `Bash(qa-mcp-cli approve:*)`, and keep
-the approvals DB outside folders the agent may edit. Optional hardening: don't return `code` to the AI, and show it only in the CLI.
+**B1 note:** tool results no longer include the approval code. `qa-mcp-cli pending` prints it on a terminal, and `qa-mcp-cli approve` asks the human to type it. **Required human setup:** Claude Code deny rules for `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)`.
 
-### Verdict at `71d6ff4`
-The safety blockers (B1–B5) are fixed in code. Still open: B7 (security/fuzz only on the demo), B6 (Oracle/NATS),
-H3/H4, one formatting fix, an integration test run, and the human tasks (real-flow eval, soak, Jenkins nights, deny rule, tags).
-**Phase 9 can start.**
+### Still human work
+The real ticketing eval, the 24-hour soak, three Jenkins nights, the deny rules above, and the release tags are not done. The two-worker 50-scenario reclaim test is still not part of the automated suite. Version 0.2.0 is not a v1.0 tag.
