@@ -110,15 +110,25 @@ Then ask Claude: *"check_secrets for local"* (every reference resolves) and *"re
 | Kind | qa-mcp sees | The system must have |
 |---|---|---|
 | `postgres` | row INSERT/UPDATE/DELETE | `read_only: false`: qa-mcp creates a `qa_audit` table and triggers on the tables you check (fine locally/dev). Shared or locked-down DBs: use `cdc` (Debezium) instead |
-| `cdc` | rows from Debezium topics | a Debezium connector (Postgres `pgoutput`, Oracle LogMiner); `options.topic_prefix`, `trace_column` |
+| `cdc` | rows from Debezium topics | a Debezium connector (Postgres `pgoutput`, Oracle LogMiner); `options.topic_prefix`, `trace_column`; for bare table names `default_schema` (MySQL: the database, Oracle: the owner) and `table_case: upper` for Oracle |
 | `mongo` | change streams | a replica set (even single-node `--replSet rs0`) |
 | `mysql` | binlog rows | `binlog_format=ROW`, a user with replication rights |
 | `oracle_poll` | rows from a `qa_cdc` table | dev fallback only; real Oracle: Debezium LogMiner via `cdc` |
-| `kafka` | publish + consume (committed offset) | services commit offsets; consumer group = `group` in the map |
+| `kafka` | publish + consume (committed offset) | services commit offsets; consumer group = `group` in the map. qa-mcp never creates topics; set `kafka_dlq` to your dead-letter naming |
 | `nats` | publish; JetStream ack per durable | JetStream (`-js`); `stream` + durable name in the map |
-| `rabbit` | publish (tap queue), ack counts | management plugin (port 15672) for ack checks |
+| `rabbit` | publish (tap queue), ack counts | management plugin for ack checks: `options.management_url` (default `http://<host>:15672`, or `https://<host>:15671` for `amqps://`) |
 | `redis` | key events, values, TTL | `notify-keyspace-events KEA` (redis config) |
 | `docker` | logs, health, CPU/mem | the Docker socket |
+
+Environment-wide settings (all optional):
+
+| Field | Default | Use |
+|---|---|---|
+| `kafka_dlq` | `"{topic}.dlq"` | dead-letter topic checked when an expectation has no `dlq:`. Spring Kafka: `"{topic}.DLT"`. `readiness` lists armed topics that don't exist under `topics_not_found` |
+| `http_timeout_s`, `http_connect_timeout_s` | `30`, `5` | timeouts for each request a step sends |
+| `within_scale` | `1.0` | multiplies every side-effect wait; `2.0` for a slow shared staging |
+| `git_repo` | the repo holding the suite | which repo's commit a run records as `git_sha` |
+| `service_map` | your QA folder's `service-map.yaml` | the map journeys, failure grouping, load sampling and gitwatch use |
 
 On a Kafka + Oracle + MongoDB + Redis stack, use `cdc` with Debezium LogMiner for Oracle, `mongo` on the replica
 set, `kafka` for events, `redis` with keyspace events.

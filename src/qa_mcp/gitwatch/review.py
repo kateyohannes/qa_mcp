@@ -6,17 +6,17 @@ from typing import Any
 
 import yaml
 
+from qa_mcp.config.load import repo_path, service_map_path
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.gitwatch.classify import classify_range
-from qa_mcp.paths import project_root, resolve_allowed
 
 
 def get_changes_for_review(
     service: str = "all",
-    map_path: str = "examples/service-map.yaml",
+    map_path: str | None = None,
     target_sha: str = "HEAD",
 ) -> dict[str, Any]:
-    path = resolve_allowed(map_path, "examples")
+    path = service_map_path(map_path)
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     service_map = ServiceMap.model_validate(loaded)
     changes: list[dict[str, Any]] = []
@@ -47,10 +47,7 @@ def _repos(service_map: ServiceMap, map_path: Path) -> list[tuple[str, Path]]:
     if service_map.repos:
         found: list[tuple[str, Path]] = []
         for name, repo in service_map.repos.items():
-            local = Path(repo.local_path).expanduser()
-            if not local.is_absolute():
-                local = project_root() / local
-            found.append((name, local))
+            found.append((name, repo_path(repo.local_path, map_path)))
         return found
     return [("", map_path.parent)]
 

@@ -25,11 +25,23 @@ from qa_mcp.watchers.ring import Ring
 _REFRESH_S = 1.0
 
 
-def cdc_topic(prefix: str, table: str) -> str:
+TABLE_CASES = ("as_is", "upper", "lower")
+
+
+def cdc_topic(
+    prefix: str, table: str, *, default_schema: str = "public", table_case: str = "as_is"
+) -> str:
+    """Debezium's topic for a table: <prefix>.<schema>.<table>. A bare table name gets
+    `default_schema` (Postgres `public`, MySQL the database, Oracle the owner); `table_case`
+    upper-cases names for Oracle, whose topics are like cdc.APP.ORDERS."""
     if "." in table:
         schema, name = table.split(".", 1)
     else:
-        schema, name = "public", table
+        schema, name = default_schema, table
+    if table_case == "upper":
+        schema, name = schema.upper(), name.upper()
+    elif table_case == "lower":
+        schema, name = schema.lower(), name.lower()
     return f"{prefix}.{schema}.{name}"
 
 
@@ -43,10 +55,16 @@ class CdcWatcher:
         *,
         prefix: str = "cdc",
         trace_column: str | None = None,
+        default_schema: str = "public",
+        table_case: str = "as_is",
     ) -> None:
+        if table_case not in TABLE_CASES:
+            raise ValueError(f"cdc table_case must be one of {TABLE_CASES}, not {table_case!r}")
         self.name = name
         self.brokers = brokers
         self.prefix = prefix
+        self.default_schema = default_schema
+        self.table_case = table_case
         self.trace_column = trace_column
         self.ring = Ring()
         self.health = Health(f"cdc:{name}")
@@ -69,10 +87,11 @@ class CdcWatcher:
         event = parse_debezium(message, source=self.name)
         body = message["payload"] if isinstance(message.get("payload"), dict) else message
         origin = body.get("source") if isinstance(body, dict) else None
-        schema = "public"
+        schema = self.default_schema
         table = event.entity
         if isinstance(origin, dict):
-            schema = str(origin.get("schema") or schema)
+            # Postgres/Oracle events name the schema; MySQL events name the database (`db`).
+            schema = str(origin.get("schema") or origin.get("db") or schema)
             table = str(origin.get("table") or table)
         event.entity = f"{schema}.{table}"
         if self.trace_column and isinstance(event.after, dict):
@@ -93,7 +112,17 @@ class CdcWatcher:
         return None
 
     async def arm(self, entities: list[str]) -> Cursor:
-        topics = sorted({cdc_topic(self.prefix, item) for item in entities})
+        topics = sorted(
+            {
+                cdc_topic(
+                    self.prefix,
+                    item,
+                    default_schema=self.default_schema,
+                    table_case=self.table_case,
+                )
+                for item in entities
+            }
+        )
         floors: dict[str, int] = {}
         if self.brokers:
             async with self._lock:

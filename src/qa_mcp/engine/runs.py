@@ -21,7 +21,7 @@ from qa_mcp.config.models import Environment, Scenario
 from qa_mcp.engine.queue import InProcessQueue, Job, JobQueue, queue_for
 from qa_mcp.engine.suite import SuiteSpec, expand_suite, load_suite, parse_duration
 from qa_mcp.ids import validate_run_id
-from qa_mcp.paths import project_root, run_dir
+from qa_mcp.paths import run_dir
 from qa_mcp.reports.render import summary_markdown, write_reports
 from qa_mcp.runner.models import ScenarioResult
 from qa_mcp.runner.scenario import execute_scenario
@@ -121,7 +121,7 @@ class Engine:
             env=env_name,
             total=len(paths),
             triggered_by=triggered_by,
-            git_sha=_git_sha(),
+            git_sha=_git_sha(environment, suite_path),
             owner=OWNER,
         )
         execution = await _prepare_execution(warnings)
@@ -176,7 +176,7 @@ class Engine:
             env=env_name,
             total=1,
             triggered_by=triggered_by,
-            git_sha=_git_sha(),
+            git_sha=_git_sha(environment, _scenario_file(load.scenario)),
             owner=OWNER,
         )
         self._drives[run_id] = asyncio.create_task(
@@ -733,18 +733,39 @@ def is_infra(error: object) -> bool:
     return isinstance(error, str) and error.startswith("infra:")
 
 
-def _git_sha() -> str | None:
+def _git_sha(environment: Environment, tested: Path | None) -> str | None:
+    """Commit of the code under test, not of qa-mcp: the environment's `git_repo`, else the
+    repository holding the suite or scenario (your QA folder lives in your project's repo).
+    None when neither is in a git repository."""
+    if environment.git_repo:
+        directory = Path(environment.git_repo).expanduser()
+    elif tested is not None:
+        directory = tested.parent
+    else:
+        return None
+    if not directory.is_dir():
+        return None
     try:
         completed = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
-            cwd=project_root(),
+            cwd=directory,
             check=True,
             capture_output=True,
             text=True,
+            timeout=10,
         )
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):
         return None
     return completed.stdout.strip() or None
+
+
+def _scenario_file(name: str) -> Path | None:
+    from qa_mcp.paths import resolve_allowed
+
+    try:
+        return resolve_allowed(name, "scenarios/{name}.yaml", "examples/scenarios/{name}.yaml")
+    except (OSError, ValueError):
+        return None
 
 
 _engine: Engine | None = None

@@ -396,11 +396,12 @@ def propose_journeys(
 
 @mcp.tool()
 @guarded
-def get_service_map(service: str | None = None) -> dict[str, Any]:
-    """Service map entries and the flows that mention them."""
+def get_service_map(service: str | None = None, map_name: str | None = None) -> dict[str, Any]:
+    """Service map entries and the flows that mention them. The map is `map_name`, else your
+    project's service-map.yaml (QA_MCP_CONFIG_ROOTS), else the bundled example."""
     if service is not None:
         validate_service(service)
-    return service_map_view(service)
+    return service_map_view(service, map_name)
 
 
 @mcp.tool()
@@ -485,9 +486,7 @@ def load_asyncapi(service: str, source: str) -> dict[str, Any]:
 
 @mcp.tool()
 @guarded
-def get_changes_for_review(
-    service: str = "all", map_path: str = "examples/service-map.yaml"
-) -> dict[str, Any]:
+def get_changes_for_review(service: str = "all", map_path: str | None = None) -> dict[str, Any]:
     """Return classified changes since each service's last_analyzed_sha. Hunks are capped."""
     if service != "all":
         validate_service(service)
@@ -500,7 +499,7 @@ def propose_map_patch(
     service: str,
     json_patch: str,
     rationale: str,
-    map_path: str = "examples/service-map.yaml",
+    map_path: str | None = None,
     sha: str = "",
 ) -> dict[str, Any]:
     """Validate a JSON Patch against the service map and store it. Does not apply it."""

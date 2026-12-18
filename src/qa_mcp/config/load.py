@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from qa_mcp.config.models import Environment, Scenario
+from qa_mcp.config.models import Environment, Scenario, ServiceMap
 from qa_mcp.ids import SERVICE
 from qa_mcp.paths import config_roots, project_root, sandbox_roots
 
@@ -39,3 +39,47 @@ def load_scenario(name: str) -> Scenario:
     path = resolve_allowed(name, "scenarios/{name}.yaml", "examples/scenarios/{name}.yaml")
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     return Scenario.model_validate(loaded)
+
+
+# The bundled demo map: used only when no config root has a map and none is named.
+EXAMPLE_MAP = "examples/service-map.yaml"
+
+
+def service_map_path(name: str | None = None) -> Path:
+    """Where the service map is: the named map (a name or an allowed path); else
+    service-map.yaml (or maps/service-map.yaml) in the first config root that has one; else the
+    bundled example map. Every tool resolves the map here, so they all see the same one."""
+    from qa_mcp.paths import resolve_allowed
+
+    if not name:
+        for base in config_roots():
+            for candidate in (base / "service-map.yaml", base / "maps" / "service-map.yaml"):
+                if candidate.is_file():
+                    return candidate.resolve()
+    return resolve_allowed(
+        name or EXAMPLE_MAP,
+        "examples/{name}.yaml",
+        "maps/{name}.yaml",
+        "service-maps/{name}.yaml",
+    )
+
+
+def load_service_map(name: str | None = None) -> ServiceMap:
+    path = service_map_path(name)
+    return ServiceMap.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def environment_map(env: str | None) -> str | None:
+    """The `service_map` an environment names, or None (also when it can't be loaded)."""
+    if not env:
+        return None
+    try:
+        return load_environment(env).service_map
+    except Exception:
+        return None
+
+
+def repo_path(local_path: str, map_path: Path) -> Path:
+    """A service map `repos.*.local_path`; a relative one is relative to the map file."""
+    local = Path(local_path).expanduser()
+    return local if local.is_absolute() else (map_path.parent / local).resolve()

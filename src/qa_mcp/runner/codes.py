@@ -9,8 +9,8 @@ from typing import Any
 import httpx
 
 from qa_mcp.config.models import CaptureCode, Environment
-from qa_mcp.engine.suite import parse_duration
 from qa_mcp.runner.step import _render_value
+from qa_mcp.runner.waits import wait_s
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.hub import reveal
 
@@ -80,7 +80,7 @@ async def after(
     seen: set[str],
     interval: float = 0.5,
 ) -> str | None:
-    deadline = time.monotonic() + parse_duration(capture.within)
+    deadline = time.monotonic() + wait_s(capture.within)
     while True:
         try:
             text = await _fetch(capture, environment, resolver, context, secret)

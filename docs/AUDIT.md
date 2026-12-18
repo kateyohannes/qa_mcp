@@ -367,3 +367,26 @@ Verification: **351 unit tests passed**, 12 skipped; ruff and mypy strict clean 
 Still open (human or out of scope here): real-flow eval, 24h soak, three unattended Jenkins nights, release tags,
 the Oracle CDC test (`QA_MCP_ORACLE=1`, `oracle-cdc` profile). Large modules (`server.py`, `engine/runs.py`,
 `runner/side_effects.py`, ~750 lines each) were left as they are.
+
+
+## Hard-coded values review (2026-12-18)
+
+A sweep of `src/` for hosts, ports, names, paths and timeouts found seven problems that would break or mislead on
+a real project. All are fixed with configuration and unchanged defaults (CHANGELOG "Unreleased"):
+1. `project_root()` assumed a source checkout; an installed wheel used `.venv/lib/python3.12` (confirmed). Now
+   `QA_MCP_HOME` → checkout → `~/.qa-mcp`; the rule files ship in the package.
+2. Six tools read the bundled demo `examples/service-map.yaml` instead of the project's map.
+3. The Kafka watcher always subscribed `<topic>.dlq`, and aiokafka's metadata request sets
+   `allow_auto_topic_creation=True`, so qa-mcp created topics in the system under test (the test bed has
+   `*.dlq` topics no service writes). It now subscribes only to existing topics.
+4. RabbitMQ management API fixed to `http://<host>:15672`.
+5. Runs recorded qa-mcp's own git commit.
+6. Fixed HTTP timeouts, and no environment-wide wait scale.
+7. CDC topics assumed Postgres naming (`<prefix>.public.<table>`).
+
+Verification: **380 unit tests passed**, 12 skipped; ruff and mypy strict clean; schemas regenerated; base install
+(no extras, no checkout) serves 46 tools with its home in `~/.qa-mcp`. Integration: **54 passed, 1 failed**, the
+same order-dependent `test_phase2_hundred` flake as before (2/100 `payments INSERT not met`).
+
+Not changed (low risk): Postgres trigger mode accepts only unqualified tables, load-test data supports only
+`event_ids`, consumer lag uses the first Kafka connection, unused `event_id` parameter on `run_security_checks`.

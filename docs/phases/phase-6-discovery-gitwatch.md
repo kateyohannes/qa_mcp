@@ -14,7 +14,7 @@ uv add jsonpatch pyyaml pathspec
 
 ## Implementation status (revalidated at `070185d`, 2026-12-17)
 
-**Status: ✅ done.** Code: `discovery/`, `gitwatch/` (classify, review, patch, drift), `spec/asyncapi.py`, `approvals.py`, `config/classifier_rules.yaml`, `config/wiring_patterns.yaml`.
+**Status: ✅ done.** Code: `discovery/`, `gitwatch/` (classify, review, patch, drift), `spec/asyncapi.py`, `approvals.py`, `src/qa_mcp/defaults/classifier_rules.yaml` (override in `<home>/config/`), `src/qa_mcp/defaults/wiring_patterns.yaml` (override in `<home>/config/`).
 
 Where the code differs: pathspec uses the `gitignore` style. `git fetch` is best-effort. Container drift uses substring match. On the fixture repo, 5 of 6 commits are skipped or auto-handled.
 
@@ -72,7 +72,7 @@ doesn't match `^(env|file|vault):`).
 `scan_repo(repo, path_glob?)` → file tree (depth-limited) + **grep hits** for wiring patterns,
 returned as `{file, line, snippet (±3 lines)}`, capped at 200 hits.
 
-Default pattern set (`config/wiring_patterns.yaml`, editable):
+Default pattern set (`src/qa_mcp/defaults/wiring_patterns.yaml` (override in `<home>/config/`), editable):
 
 ```yaml
 kafka:   ['@KafkaListener\(', 'topics\s*=', 'producer\.send\(', 'kafkaTemplate\.send\(', 'new ProducerRecord']
@@ -102,7 +102,7 @@ roles. Validate Kafka message payloads in the Phase 3 watcher against these sche
    ```
 2. **Map paths → services** with `pathspec` globs from `services.*.paths` and `libraries.*.paths`.
    A library change → every service whose `depends_on` includes it.
-3. **Classify** each file with `config/classifier_rules.yaml`:
+3. **Classify** each file with `src/qa_mcp/defaults/classifier_rules.yaml` (override in `<home>/config/`):
    ```yaml
    - { match: "**/{openapi,swagger}.{yaml,yml,json}", action: auto_openapi }
    - { match: "**/asyncapi.{yaml,yml}",               action: auto_asyncapi }

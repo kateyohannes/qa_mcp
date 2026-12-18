@@ -1,4 +1,10 @@
-"""Kafka watcher. Its consumer group is only for qa-mcp and is closed on shutdown."""
+"""Kafka watcher. Its consumer group is only for qa-mcp and is closed on shutdown.
+
+It subscribes only to topics that exist: aiokafka asks the broker to auto-create every topic it
+subscribes to, and a test tool must not create topics (a guessed dead-letter name, a typo) in the
+system under test. A topic that doesn't exist yet is checked about once a second and, once it
+appears, read from its first offset (everything in it was written after arm).
+"""
 
 import asyncio
 import json
@@ -11,6 +17,7 @@ from aiokafka.admin import AIOKafkaAdminClient
 
 from qa_mcp.watchers.base import ChangeEvent, Cursor, position_int
 from qa_mcp.watchers.health import PROBE_TIMEOUT_S, Health, Probe, supervise
+from qa_mcp.watchers.kafka_meta import topic_partitions
 from qa_mcp.watchers.ring import Ring
 
 
@@ -35,16 +42,21 @@ class KafkaWatcher:
         # Next offset to read per partition. A rebuilt consumer seeks here, so a reconnect or
         # a re-arm with more topics does not skip messages published in between.
         self._next: dict[TopicPartition, int] = {}
+        # Armed topics not on the cluster yet, and those that appeared after arm (read from 0).
+        self._missing: set[str] = set()
+        self._appeared: set[str] = set()
+
+    def missing_topics(self) -> set[str]:
+        return set(self._missing)
 
     async def start(self) -> None:
         return None
 
     async def arm(self, entities: list[str]) -> Cursor:
         topics = set(entities)
-        topics.update(f"{topic}.dlq" for topic in entities if not topic.endswith(".dlq"))
         await self._ensure(topics)
         assert self._consumer is not None
-        assignment = await self._wait_assignment()
+        assignment = await self._wait_assignment() if self._subscribed() else set()
         ends = await self._consumer.end_offsets(list(assignment))
         offsets = {f"{tp.topic}:{tp.partition}": int(ends[tp]) for tp in ends}
         return Cursor(
@@ -54,7 +66,6 @@ class KafkaWatcher:
 
     async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
         entities = set(_strings(cursor.position.get("entities")))
-        entities.update(f"{entity}.dlq" for entity in list(entities) if not entity.endswith(".dlq"))
         seq = position_int(cursor.position, "seq")
         floors = _offsets(cursor.position.get("offsets"))
         found: list[ChangeEvent] = []
@@ -144,7 +155,10 @@ class KafkaWatcher:
         admin = AIOKafkaAdminClient(bootstrap_servers=self.brokers, client_id=self.group_id)
         try:
             await consumer.start()
-            consumer.subscribe(sorted(self._topics), listener=_Resume(self, consumer))
+            known = await topic_partitions(consumer)
+            self._missing = {topic for topic in self._topics if not known.get(topic)}
+            if self._subscribed():
+                consumer.subscribe(self._subscribed(), listener=_Resume(self, consumer))
             await admin.start()
         except Exception:
             await _quiet_stop(consumer, admin)
@@ -165,6 +179,19 @@ class KafkaWatcher:
         async with self._lock:
             await self._teardown()
 
+    def _subscribed(self) -> list[str]:
+        return sorted(self._topics - self._missing)
+
+    async def _refresh_missing(self, consumer: AIOKafkaConsumer) -> None:
+        """Subscribe to armed topics that have appeared since (no auto-creation)."""
+        known = await topic_partitions(consumer)
+        appeared = {topic for topic in self._missing if known.get(topic)}
+        if not appeared:
+            return
+        self._missing -= appeared
+        self._appeared |= appeared
+        consumer.subscribe(self._subscribed(), listener=_Resume(self, consumer))
+
     async def _wait_assignment(self) -> set[TopicPartition]:
         assert self._consumer is not None
         for _ in range(50):
@@ -176,12 +203,23 @@ class KafkaWatcher:
 
     async def _loop(self) -> None:
         probe = Probe()
+        loop = asyncio.get_running_loop()
+        last_refresh = 0.0
         while not self._stop.is_set():
             consumer = self._consumer
             if consumer is None:
                 raise RuntimeError("kafka consumer is gone")
             if probe.due():
                 await self._probe()
+            if self._missing and loop.time() - last_refresh >= 1.0:
+                last_refresh = loop.time()
+                try:
+                    await self._refresh_missing(consumer)
+                except Exception as exc:
+                    self.health.note(exc)
+            if not self._subscribed():
+                await asyncio.sleep(0.2)
+                continue
             batches = await consumer.getmany(timeout_ms=200, max_records=100)
             for tp, messages in batches.items():
                 for message in messages:
@@ -218,6 +256,10 @@ class _Resume(ConsumerRebalanceListener):  # type: ignore[misc]
             known = self.watcher._next.get(tp)
             if known is not None:
                 self.consumer.seek(tp, known)
+            elif tp.topic in self.watcher._appeared:
+                # Created after arm: every message in it is new, including the first one.
+                self.watcher._next[tp] = 0
+                self.consumer.seek(tp, 0)
             else:
                 try:
                     self.watcher._next[tp] = int(await self.consumer.position(tp))

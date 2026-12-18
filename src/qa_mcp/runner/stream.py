@@ -17,10 +17,10 @@ from jsonpath_ng.parser import parse as parse_jsonpath
 
 from qa_mcp.config.models import CorrelationConfig, ReceiveSpec, Step
 from qa_mcp.correlation import request_headers
-from qa_mcp.engine.suite import parse_duration
 from qa_mcp.journey.expr import same
 from qa_mcp.runner.models import Failure, RedactedRequest, StepResult
 from qa_mcp.runner.step import _extract, _render, _render_value, _split_call, _string_headers
+from qa_mcp.runner.waits import wait_s
 from qa_mcp.secrets.redact import REDACTOR
 
 Message = dict[str, object]
@@ -110,7 +110,7 @@ class _Collector:
         self.wanted = {k: _render_value(v, context, secret) for k, v in receive.match.items()}
         self.seen: list[Message] = []
         self.matched: list[Message] = []
-        self.deadline = time.monotonic() + parse_duration(receive.within)
+        self.deadline = time.monotonic() + wait_s(receive.within)
 
     def remaining(self) -> float:
         return max(0.0, self.deadline - time.monotonic())

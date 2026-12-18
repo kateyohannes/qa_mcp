@@ -1,4 +1,9 @@
-"""RabbitMQ ack watcher. arm() records queue ack counters; collect() reports increases."""
+"""RabbitMQ ack watcher. arm() records queue ack counters; collect() reports increases.
+
+Counters come from the management API. Its URL is the connection's `options.management_url`
+(e.g. https://rabbit.internal:15671, credentials in the URL or taken from the AMQP URL); without
+it, https://<host>:15671 for amqps:// and http://<host>:15672 for amqp://.
+"""
 
 import asyncio
 import base64
@@ -6,7 +11,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 from urllib.error import HTTPError
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 
 from qa_mcp.optional import need
@@ -18,9 +23,12 @@ from qa_mcp.watchers.ring import Ring
 class RabbitWatcher:
     name = "rabbit"
 
-    def __init__(self, name: str = "rabbit", url: str = "") -> None:
+    def __init__(
+        self, name: str = "rabbit", url: str = "", management_url: str | None = None
+    ) -> None:
         self.name = name
         self.url = url
+        self.management_url = management_url
 
     async def start(self) -> None:
         return None
@@ -74,9 +82,7 @@ class RabbitWatcher:
     def _queue_info(self, queue: str) -> dict[str, object]:
         if not self.url:
             return {}
-        user, password, host, vhost = _amqp(self.url)
-        target = f"http://{host}:15672/api/queues/{vhost}/{queue}"
-        token = base64.b64encode(f"{user}:{password}".encode()).decode()
+        target, token = management_request(self.url, self.management_url, queue)
         request = Request(target, headers={"Authorization": f"Basic {token}"})
         try:
             with urlopen(request, timeout=2) as response:
@@ -88,31 +94,33 @@ class RabbitWatcher:
         return payload if isinstance(payload, dict) else {}
 
     def _ack(self, queue: str) -> int:
-        if not self.url:
-            return 0
-        user, password, host, vhost = _amqp(self.url)
-        target = f"http://{host}:15672/api/queues/{vhost}/{queue}"
-        token = base64.b64encode(f"{user}:{password}".encode()).decode()
-        request = Request(target, headers={"Authorization": f"Basic {token}"})
-        try:
-            with urlopen(request, timeout=2) as response:
-                payload = json.loads(response.read().decode())
-        except HTTPError as exc:
-            if exc.code == 404:
-                return 0
-            raise
-        if not isinstance(payload, dict):
-            return 0
-        stats = payload.get("message_stats")
+        stats = self._queue_info(queue).get("message_stats")
         if not isinstance(stats, dict):
             return 0
         ack = stats.get("ack")
         return int(ack) if isinstance(ack, int) else 0
 
 
+def management_request(amqp_url: str, management_url: str | None, queue: str) -> tuple[str, str]:
+    """(queue URL on the management API, basic-auth token). Vhost and queue are URL-encoded."""
+    user, password, host, vhost = _amqp(amqp_url)
+    if management_url:
+        parts = urlsplit(management_url)
+        base = f"{parts.scheme}://{parts.hostname}" + (f":{parts.port}" if parts.port else "")
+        base += parts.path.rstrip("/")
+        if parts.username:
+            user, password = unquote(parts.username), unquote(parts.password or "")
+    else:
+        secure = urlsplit(amqp_url).scheme == "amqps"
+        base = f"https://{host}:15671" if secure else f"http://{host}:15672"
+    target = f"{base}/api/queues/{quote(vhost, safe='')}/{quote(queue, safe='')}"
+    token = base64.b64encode(f"{user}:{password}".encode()).decode()
+    return target, token
+
+
 def _amqp(url: str) -> tuple[str, str, str, str]:
     parsed = urlsplit(url)
-    vhost = parsed.path.strip("/") or "%2F"
+    vhost = unquote(parsed.path[1:]) if len(parsed.path) > 1 else "/"
     return (
         unquote(parsed.username or "guest"),
         unquote(parsed.password or "guest"),

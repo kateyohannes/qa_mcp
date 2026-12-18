@@ -311,6 +311,42 @@
       ],
       "default": null,
       "title": "Service Map"
+    },
+    "kafka_dlq": {
+      "default": "{topic}.dlq",
+      "title": "Kafka Dlq",
+      "type": "string"
+    },
+    "git_repo": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Git Repo"
+    },
+    "http_timeout_s": {
+      "default": 30.0,
+      "exclusiveMinimum": 0,
+      "title": "Http Timeout S",
+      "type": "number"
+    },
+    "http_connect_timeout_s": {
+      "default": 5.0,
+      "exclusiveMinimum": 0,
+      "title": "Http Connect Timeout S",
+      "type": "number"
+    },
+    "within_scale": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "maximum": 20,
+      "title": "Within Scale",
+      "type": "number"
     }
   },
   "required": [

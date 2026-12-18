@@ -21,6 +21,12 @@ async def execute_scenario(
     resolver: SecretResolver,
     stop: Callable[[], Awaitable[bool]] | None = None,
 ) -> ScenarioResult:
+    from qa_mcp.runner.side_effects import DLQ_TEMPLATE
+    from qa_mcp.runner.waits import WITHIN_SCALE
+
+    # Per task: concurrent scenarios on other environments don't share these.
+    DLQ_TEMPLATE.set(environment.kafka_dlq)
+    WITHIN_SCALE.set(environment.within_scale)
     started = time.perf_counter()
     context: dict[str, Any] = dict(scenario.vars)
     steps: list[StepResult] = []
@@ -33,7 +39,7 @@ async def execute_scenario(
             raise KeyError(f"secret {alias!r} is not on environment {environment.name}") from exc
         return resolver.resolve(ref)
 
-    async with client() as http:
+    async with client(environment) as http:
         try:
             for step in scenario.steps:
                 if stop is not None and await stop():

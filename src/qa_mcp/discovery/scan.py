@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from qa_mcp.paths import project_root, sandbox_roots
+from qa_mcp.paths import default_config_file, project_root, sandbox_roots
 from qa_mcp.secrets.redact import REDACTOR
 
 _MAX_DEPTH = 6
@@ -48,7 +48,7 @@ def wiring_regexes() -> list[re.Pattern[str]]:
 
 
 def _patterns() -> dict[str, list[re.Pattern[str]]]:
-    path = project_root() / "config" / "wiring_patterns.yaml"
+    path = default_config_file("wiring_patterns.yaml")
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     compiled: dict[str, list[re.Pattern[str]]] = {}
     if not isinstance(loaded, dict):
@@ -127,8 +127,11 @@ def _repo_root(repo: str) -> Path:
 def _mapped_repo(name: str) -> Path | None:
     if "/" in name or "\\" in name or name.startswith("."):
         return None
-    path = project_root() / "examples" / "service-map.yaml"
-    if not path.is_file():
+    from qa_mcp.config.load import service_map_path
+
+    try:
+        path = service_map_path()
+    except (OSError, ValueError):
         return None
     loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     repos = loaded.get("repos") if isinstance(loaded, dict) else None
@@ -138,10 +141,13 @@ def _mapped_repo(name: str) -> Path | None:
     local = entry.get("local_path") if isinstance(entry, dict) else None
     if not isinstance(local, str):
         return None
-    candidate = Path(local).expanduser()
-    if not candidate.is_absolute():
-        candidate = project_root() / candidate
-    resolved = candidate.resolve()
+    from qa_mcp.config.load import repo_path
+    from qa_mcp.paths import config_roots
+
+    resolved = repo_path(local, path)
+    if any(path.is_relative_to(root) for root in config_roots()):
+        # A map in your own QA folder is the allowlist: you review it, and patches need approval.
+        return resolved
     allowed = [project_root(), *sandbox_roots()]
     if not any(resolved.is_relative_to(root) for root in allowed):
         raise ValueError("mapped repo is outside the project")

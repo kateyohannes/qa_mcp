@@ -12,7 +12,33 @@ from qa_mcp.ids import SERVICE, validate_group_id, validate_run_id, validate_ser
 
 
 def project_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    """qa-mcp's home: bundled examples/suites/load, `reports/` and the default store.
+
+    QA_MCP_HOME if set; else the source checkout this module runs from (`uv run`, editable
+    installs, the Docker image); else ~/.qa-mcp for an installed wheel, which has no checkout.
+    The home is also an allowed root for config files, so `/` and your home folder are refused.
+    """
+    configured = os.environ.get("QA_MCP_HOME", "").strip()
+    if configured:
+        home = Path(configured).expanduser().resolve()
+        if home == Path(home.anchor) or home == Path.home().resolve():
+            raise ValueError(f"QA_MCP_HOME {configured!r} is too broad")
+        home.mkdir(parents=True, exist_ok=True)
+        return home
+    checkout = Path(__file__).resolve().parents[2]
+    if (checkout / "pyproject.toml").is_file() and (checkout / "src" / "qa_mcp").is_dir():
+        return checkout
+    home = Path.home() / ".qa-mcp"
+    home.mkdir(parents=True, exist_ok=True)
+    return home
+
+
+def default_config_file(name: str) -> Path:
+    """`<home>/config/<name>` when you override it, else the copy shipped in the package."""
+    override = project_root() / "config" / name
+    if override.is_file():
+        return override
+    return Path(__file__).resolve().parent / "defaults" / name
 
 
 def reports_root() -> Path:

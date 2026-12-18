@@ -28,6 +28,8 @@ claude mcp add qa-mcp \
 - **Remote clients:** `QA_MCP_TRANSPORT=http QA_MCP_HTTP_TOKEN=$(openssl rand -hex 32) qa-mcp` serves
   `http://127.0.0.1:8765/mcp`; clients send `Authorization: Bearer <token>`. It won't start without a 24+ character
   token. Set `QA_MCP_HTTP_HOST`/`QA_MCP_HTTP_PORT` to change the bind, and put TLS in front before binding wider.
+- **Home:** reports, the default SQLite store and the bundled examples live in the checkout when you run from
+  source, in `~/.qa-mcp` for an installed wheel, or in `QA_MCP_HOME` when set.
 - **Report retention:** on start the server prunes run reports older than 30 days beyond the newest 200
   (`QA_MCP_RETENTION_DAYS`, `QA_MCP_RETENTION_KEEP_LAST`, `QA_MCP_RETENTION=off`). Baselines, live runs and pending
   map patches are never deleted, and nothing is deleted when the run store can't be read.

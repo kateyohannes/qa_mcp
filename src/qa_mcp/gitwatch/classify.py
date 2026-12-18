@@ -11,7 +11,7 @@ import yaml
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.discovery.scan import wiring_regexes
 from qa_mcp.ext.contracts import asyncapi_breaking, openapi_breaking
-from qa_mcp.paths import project_root
+from qa_mcp.paths import default_config_file
 
 _BRACE = re.compile(r"\{([^{}]+)\}")
 _TABLE = re.compile(
@@ -171,7 +171,7 @@ def _action(path: str, hunk: str) -> str:
 
 def _rules() -> list[dict[str, Any]]:
     loaded = yaml.safe_load(
-        (project_root() / "config" / "classifier_rules.yaml").read_text(encoding="utf-8")
+        default_config_file("classifier_rules.yaml").read_text(encoding="utf-8")
     )
     if not isinstance(loaded, list):
         return []

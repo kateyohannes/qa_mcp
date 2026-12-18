@@ -149,7 +149,14 @@ class Hub:
             name, connection = _one(environment, "rabbit")
             watcher = self.rabbit.get(name)
             if watcher is None:
-                watcher = RabbitWatcher(name, reveal(connection.url, environment, resolver))
+                management = connection.options.get("management_url")
+                watcher = RabbitWatcher(
+                    name,
+                    reveal(connection.url, environment, resolver),
+                    reveal(management, environment, resolver)
+                    if isinstance(management, str)
+                    else None,
+                )
                 self.rabbit[name] = watcher
             return watcher
 
@@ -179,6 +186,8 @@ class Hub:
                     reveal(connection.url, environment, resolver),
                     prefix=prefix,
                     trace_column=str(column) if isinstance(column, str) else None,
+                    default_schema=str(options.get("default_schema") or "public"),
+                    table_case=str(options.get("table_case") or "as_is"),
                 )
                 self.cdc[name] = watcher
             return watcher
@@ -227,6 +236,11 @@ class Hub:
                 entry["buffered"] = len(ring)
                 entry["buffer_size"] = ring.maxlen
                 entry["dropped"] = ring.dropped
+            missing = getattr(watcher, "missing_topics", None)
+            if callable(missing) and missing():
+                # Armed but not on the cluster (never auto-created): a wrong dead-letter name
+                # or topic shows up here instead of as a silent pass.
+                entry["topics_not_found"] = sorted(missing())
             report[label] = entry
         return report
 

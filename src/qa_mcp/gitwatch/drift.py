@@ -6,10 +6,9 @@ from typing import Any
 import yaml
 from aiokafka import AIOKafkaConsumer
 
-from qa_mcp.config.load import load_environment
+from qa_mcp.config.load import environment_map, load_environment, service_map_path
 from qa_mcp.config.models import Environment, ServiceMap
 from qa_mcp.discovery.introspect import container_exists
-from qa_mcp.paths import resolve_allowed
 
 
 async def check_drift(env: str, map_path: str | None = None) -> dict[str, Any]:
@@ -17,7 +16,7 @@ async def check_drift(env: str, map_path: str | None = None) -> dict[str, Any]:
     from qa_mcp.policy import Action, require
 
     require(environment, Action.INTROSPECT)
-    path = resolve_allowed(map_path or "examples/service-map.yaml", "examples")
+    path = service_map_path(map_path or environment_map(env))
     service_map = ServiceMap.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     mismatches: list[dict[str, str]] = []
     for name, entry in service_map.services.items():

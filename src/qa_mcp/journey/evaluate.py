@@ -9,10 +9,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from qa_mcp.engine.suite import parse_duration
 from qa_mcp.journey.expr import MISSING, Missing, resolve, same
 from qa_mcp.journey.planner import Hop, Plan
 from qa_mcp.runner.side_effects import entity_is
+from qa_mcp.runner.waits import wait_s
 from qa_mcp.watchers.base import ChangeEvent
 from qa_mcp.watchers.hub import source_name
 from qa_mcp.watchers.kafka import is_consumed
@@ -130,7 +130,7 @@ class JourneyEvaluator:
                 result.status = outcome.status
                 result.detail = outcome.detail
                 result.matched = outcome.matched
-            elif now > start + parse_duration(self._within(hop)):
+            elif now > start + wait_s(self._within(hop)):
                 if hop.consume is not None and hop.consume.optional:
                     result.status = "not_applicable"
                     result.detail = "optional branch did not happen"

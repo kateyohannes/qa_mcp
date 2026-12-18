@@ -124,3 +124,31 @@ async def test_cdc_assigns_existing_topic_from_one_metadata_fetch() -> None:
     assert [tp.topic for tp in consumer.assigned] == ["cdc.public.orders"]  # type: ignore[attr-defined]
     # A topic without partitions yet, or not created yet, waits for the refresh.
     assert watcher._waiting == {"cdc.public.payments", "cdc.public.x"}
+
+
+def test_cdc_topics_for_mysql_and_oracle_naming() -> None:
+    from qa_mcp.watchers.cdc import cdc_topic
+
+    assert cdc_topic("cdc", "orders") == "cdc.public.orders"
+    assert cdc_topic("cdc", "orders", default_schema="shop") == "cdc.shop.orders"
+    assert cdc_topic("cdc", "orders", default_schema="app", table_case="upper") == "cdc.APP.ORDERS"
+    assert cdc_topic("cdc", "Sales.Orders", table_case="lower") == "cdc.sales.orders"
+
+
+def test_mysql_events_are_named_by_database() -> None:
+    from qa_mcp.watchers.cdc import CdcWatcher
+
+    watcher = CdcWatcher("my_cdc", "", default_schema="shop")
+    event = watcher.accept(
+        {"op": "c", "after": {"id": 1}, "source": {"db": "shop", "table": "orders"}, "ts_ms": 1}
+    )
+    assert event.entity == "shop.orders"
+
+
+def test_bad_table_case_is_refused() -> None:
+    import pytest
+
+    from qa_mcp.watchers.cdc import CdcWatcher
+
+    with pytest.raises(ValueError, match="table_case"):
+        CdcWatcher("x", "", table_case="title")

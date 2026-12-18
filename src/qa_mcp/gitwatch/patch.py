@@ -12,8 +12,9 @@ from typing import Any
 import jsonpatch
 import yaml
 
+from qa_mcp.config.load import service_map_path
 from qa_mcp.config.validate import validate_service_map_text
-from qa_mcp.paths import reports_root, resolve_allowed
+from qa_mcp.paths import reports_root
 
 Pending = dict[str, Any]
 
@@ -22,7 +23,7 @@ def propose_map_patch(
     service: str,
     json_patch: str | list[dict[str, Any]],
     rationale: str,
-    map_path: str = "examples/service-map.yaml",
+    map_path: str | None = None,
     sha: str = "",
 ) -> dict[str, Any]:
     """Validate a JSON Patch and store it. Does not modify the map."""
@@ -110,8 +111,8 @@ def _ops(patch: str | list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [item for item in loaded if isinstance(item, dict)]
 
 
-def _map_path(map_path: str) -> Path:
-    return resolve_allowed(map_path, "examples")
+def _map_path(map_path: str | None) -> Path:
+    return service_map_path(map_path)
 
 
 _PATCH_ID = re.compile(r"^[0-9a-f]{8,64}$")

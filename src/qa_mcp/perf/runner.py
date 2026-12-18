@@ -16,7 +16,7 @@ from qa_mcp.config.load import load_scenario
 from qa_mcp.config.models import ConsumeSpec, Environment, RouteSpec, Scenario, ServiceMap
 from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import _find
-from qa_mcp.paths import project_root, resolve_allowed, run_dir
+from qa_mcp.paths import resolve_allowed, run_dir
 from qa_mcp.perf.k6gen import render_script, secret_env_names, service_env
 from qa_mcp.perf.models import LoadTest
 from qa_mcp.perf.stats import bottleneck, sample_point
@@ -214,7 +214,7 @@ async def _stream(store: Store, run_id: str, proc: asyncio.subprocess.Process) -
 async def _sample(
     environment: Environment, samples: list[dict[str, Any]], stop: asyncio.Event
 ) -> None:
-    containers = _containers()
+    containers = _containers(_map_or_none(environment))
     previous: dict[str, dict[str, Any]] = {}
     quotas = await _quotas(containers)
     while not stop.is_set():
@@ -249,16 +249,11 @@ async def _sample(
             continue
 
 
-def _containers() -> list[str]:
-    path = project_root() / "examples" / "service-map.yaml"
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-    services = loaded.get("services") if isinstance(loaded, dict) else None
-    names: list[str] = []
-    if isinstance(services, dict):
-        for entry in services.values():
-            if isinstance(entry, dict) and isinstance(entry.get("container"), str):
-                names.append(entry["container"])
-    return names
+def _containers(service_map: ServiceMap | None) -> list[str]:
+    """Containers to sample during a load test: those on the environment's service map."""
+    if service_map is None:
+        return []
+    return [entry.container for entry in service_map.services.values() if entry.container]
 
 
 async def _quotas(containers: list[str]) -> dict[str, float]:

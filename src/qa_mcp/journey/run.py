@@ -10,8 +10,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-import yaml
-
 from qa_mcp.config.models import (
     DbExpect,
     Environment,
@@ -31,7 +29,6 @@ from qa_mcp.secrets.resolver import SecretResolver
 
 # Upper bound for `journey_cap` (QA_MCP_JOURNEY_MAX_CAP, seconds). Default one hour.
 HARD_CAP_S = float(os.environ.get("QA_MCP_JOURNEY_MAX_CAP", "3600"))
-DEFAULT_MAP = "examples/service-map.yaml"
 
 
 @dataclass
@@ -42,30 +39,20 @@ class Prepared:
 
 
 def load_map(name: str | None) -> ServiceMap:
-    """The named map; else service-map.yaml in the first config root that has one; else the
-    example map."""
-    from qa_mcp.paths import config_roots, resolve_allowed
+    """The service map for journeys; see config.load.service_map_path."""
+    from qa_mcp.config.load import load_service_map
 
-    if not name:
-        for base in config_roots():
-            for candidate in (base / "service-map.yaml", base / "maps" / "service-map.yaml"):
-                if candidate.is_file():
-                    loaded = yaml.safe_load(candidate.read_text(encoding="utf-8"))
-                    return ServiceMap.model_validate(loaded)
-    path = resolve_allowed(
-        name or DEFAULT_MAP,
-        "examples/{name}.yaml",
-        "maps/{name}.yaml",
-        "service-maps/{name}.yaml",
-    )
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return ServiceMap.model_validate(loaded)
+    return load_service_map(name)
 
 
 def journey_dlq(hop_broker: str, topic: str, configured: list[str] | None) -> list[str]:
     if configured is not None:
         return list(configured)
-    return [f"{topic}.dlq"] if hop_broker == "kafka" else []
+    if hop_broker != "kafka":
+        return []
+    from qa_mcp.runner.side_effects import default_dlq
+
+    return [default_dlq(topic)]
 
 
 def watch_list(journey: Plan) -> Expect:
@@ -141,18 +128,18 @@ async def _discover_rabbit_dead_letters(
 
 def cap_seconds(journey: Plan, step: Step) -> float:
     """`auto`: longest root-to-leaf sum of hop `within` (with overrides) + 30s, min 60s."""
-    from qa_mcp.engine.suite import parse_duration
+    from qa_mcp.runner.waits import scaled, wait_s
 
     if step.journey_cap != "auto":
-        return parse_duration(step.journey_cap)
+        return wait_s(step.journey_cap)
     by_id = {hop.id: hop for hop in journey.hops}
     longest: dict[str, float] = {}
     for hop in journey.hops:  # parents come before children in plan order
         spec = hop.write or hop.publish or hop.consume
         within = step.journey_overrides.get(hop.label) or (spec.within if spec else "10s")
         parent = longest.get(hop.parent, 0.0) if hop.parent in by_id else 0.0
-        longest[hop.id] = parent + parse_duration(within)
-    return max(60.0, max(longest.values(), default=0.0) + 30.0)
+        longest[hop.id] = parent + wait_s(within)
+    return max(scaled(60.0), max(longest.values(), default=0.0) + 30.0)
 
 
 async def prepare(

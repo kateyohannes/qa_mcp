@@ -11,7 +11,7 @@ from jinja2 import StrictUndefined, UndefinedError
 from jinja2.sandbox import SandboxedEnvironment
 from jsonpath_ng.parser import parse as parse_jsonpath
 
-from qa_mcp.config.models import CorrelationConfig, Step
+from qa_mcp.config.models import CorrelationConfig, Environment, Step
 from qa_mcp.runner.models import Failure, RedactedRequest, StepResult
 from qa_mcp.secrets.redact import REDACTOR
 from qa_mcp.spec.openapi import LoadedSpec
@@ -183,8 +183,15 @@ def _string_headers(headers: object) -> dict[str, str]:
     return {str(key): str(value) for key, value in headers.items()}
 
 
-def client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=TIMEOUT)
+def client(environment: Environment | None = None) -> httpx.AsyncClient:
+    """HTTP client for steps; timeouts from the environment (http_timeout_s, connect)."""
+    if environment is None:
+        return httpx.AsyncClient(timeout=TIMEOUT)
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(
+            environment.http_timeout_s, connect=environment.http_connect_timeout_s
+        )
+    )
 
 
 _POOL: dict[str, httpx.AsyncClient] = {}

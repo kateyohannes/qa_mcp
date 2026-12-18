@@ -10,11 +10,11 @@ import httpx
 from jsonpath_ng.parser import parse as parse_jsonpath
 
 from qa_mcp.config.models import Environment, ProbeExpect
-from qa_mcp.engine.suite import parse_duration
 from qa_mcp.journey.expr import same
 from qa_mcp.optional import need
 from qa_mcp.runner.models import EffectReport, Failure, StepResult
 from qa_mcp.runner.step import _render_value
+from qa_mcp.runner.waits import wait_s
 from qa_mcp.secrets.redact import REDACTOR
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.hub import reveal
@@ -51,7 +51,7 @@ async def _poll(
     secret: Callable[[str], str],
     interval: float,
 ) -> EffectReport:
-    deadline = time.monotonic() + parse_duration(probe.within)
+    deadline = time.monotonic() + wait_s(probe.within)
     last = "not run"
     while True:
         try:

@@ -4,6 +4,7 @@ import asyncio
 import re
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -18,11 +19,11 @@ from qa_mcp.config.models import (
     RedisExpect,
     Step,
 )
-from qa_mcp.engine.suite import parse_duration
 from qa_mcp.infra.docker import docker_logs
 from qa_mcp.runner import infra
 from qa_mcp.runner.models import EffectReport, Failure, StepResult
 from qa_mcp.runner.step import _render_value
+from qa_mcp.runner.waits import scaled, wait_s
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.watchers.base import ChangeEvent, Cursor
 from qa_mcp.watchers.hub import Hub, get_hub, source_name
@@ -285,22 +286,31 @@ async def _events(armed: Armed) -> list[ChangeEvent]:
 
 def collect_window(step: Step, environment: Environment) -> float:
     """The longest wait any expectation on this step asks for (seconds)."""
-    durations = [2.0]
-    durations.extend(parse_duration(item.within) for item in step.expect.kafka)
-    durations.extend(parse_duration(item.within) for item in step.expect.nats)
+    durations = [scaled(2.0)]
+    durations.extend(wait_s(item.within) for item in step.expect.kafka)
+    durations.extend(wait_s(item.within) for item in step.expect.nats)
     for item in step.expect.db:
         if item.within:
-            durations.append(parse_duration(item.within))
+            durations.append(wait_s(item.within))
         else:
             connection = environment.connections.get(item.source)
             if connection is not None and connection.kind == "cdc":
-                durations.append(10.0)
-    durations.extend(parse_duration(item.within) for item in step.expect.rabbit)
+                durations.append(scaled(10.0))
+    durations.extend(wait_s(item.within) for item in step.expect.rabbit)
     return max(durations)
 
 
+# The running environment's `kafka_dlq` template; execute_scenario sets it per scenario task.
+DLQ_TEMPLATE: ContextVar[str] = ContextVar("qa_mcp_kafka_dlq", default="{topic}.dlq")
+
+
+def default_dlq(topic: str) -> str:
+    """The dead-letter topic for `topic` when none is configured (Environment.kafka_dlq)."""
+    return DLQ_TEMPLATE.get().replace("{topic}", topic)
+
+
 def dlq_topics(expect: KafkaExpect) -> list[str]:
-    return list(expect.dlq) if expect.dlq is not None else [f"{expect.topic}.dlq"]
+    return list(expect.dlq) if expect.dlq is not None else [default_dlq(expect.topic)]
 
 
 def entity_is(entity: str, table: str) -> bool:

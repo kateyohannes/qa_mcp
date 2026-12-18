@@ -2,6 +2,26 @@
 
 ## Unreleased — gap fixes after the first full integration run
 
+- **Hard-coded values that broke real projects** (all configurable now, defaults unchanged):
+  - **Home directory:** `project_root()` assumed a source checkout, so an installed wheel put reports and the
+    store inside the venv. Now `QA_MCP_HOME`, else the checkout, else `~/.qa-mcp`. The classifier and wiring rules
+    ship inside the package (`qa_mcp/defaults/`; override in `<home>/config/`).
+  - **Service map:** `get_service_map`, failure grouping, load-test container sampling, discovery and the gitwatch
+    tools read the bundled demo map. They now use the same map as journeys: the environment's `service_map`, else
+    your QA folder's `service-map.yaml`, else the example. Relative `repos.*.local_path` are relative to the map.
+  - **Kafka topics are never created:** the watcher subscribed to `<topic>.dlq` for every topic, and aiokafka
+    asks the broker to auto-create subscribed topics, so qa-mcp created topics in the system under test. It now
+    subscribes only to existing topics, picks up a topic that appears later from its first offset, and adds no
+    implicit dead-letter topic. `readiness` lists armed topics that don't exist (`topics_not_found`).
+  - **Dead-letter naming:** `Environment.kafka_dlq` (default `"{topic}.dlq"`; Spring Kafka uses `"{topic}.DLT"`).
+  - **RabbitMQ management API:** was always `http://<host>:15672` (plain-text credentials, no TLS). Now
+    `options.management_url`, else `https://<host>:15671` for `amqps://`; vhost and queue names are URL-encoded.
+  - **Run `git_sha`** recorded qa-mcp's own commit. It is now the commit of the repo holding the suite (your QA
+    folder's project), or `Environment.git_repo`.
+  - **Timeouts:** `Environment.http_timeout_s` / `http_connect_timeout_s` (30 / 5) and `within_scale`, which
+    multiplies every side-effect wait.
+  - **CDC topic naming:** connection options `default_schema` and `table_case` (MySQL/Oracle Debezium topics);
+    MySQL change events are named `<db>.<table>`.
 - **Fix: Debezium CDC never saw events.** aiokafka's `consumer.topics()` does not update the client's metadata
   cache, so `partitions_for_topic()` right after it returned None for an existing `cdc.*` topic; the watcher then
   assigned nothing and never retried. Topics and partitions now come from one metadata fetch

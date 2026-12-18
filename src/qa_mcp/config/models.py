@@ -99,6 +99,24 @@ class Environment(Strict):
     security: SecurityConfig | None = None
     # Service map used by `journey: auto` steps (name or allowed path).
     service_map: str | None = None
+    # Kafka dead-letter topic checked when an expectation has no `dlq:`; `{topic}` is the
+    # topic. Spring Kafka's default is "{topic}.DLT". A topic that doesn't exist is never created.
+    kafka_dlq: str = "{topic}.dlq"
+    # Repository of the code under test, for the `git_sha` a run records. Default: the repo
+    # that holds the suite or load scenario.
+    git_repo: str | None = None
+    # Timeouts for each HTTP request a step sends (whole request, and connecting).
+    http_timeout_s: float = Field(default=30.0, gt=0)
+    http_connect_timeout_s: float = Field(default=5.0, gt=0)
+    # Multiplies every side-effect wait (`within`, defaults and explicit values) for slow
+    # environments: 2.0 on a shared staging cluster doubles them all.
+    within_scale: float = Field(default=1.0, gt=0, le=20)
+
+    @model_validator(mode="after")
+    def _dlq_template(self) -> "Environment":
+        if "{topic}" not in self.kafka_dlq:
+            raise ValueError("kafka_dlq must contain {topic}, e.g. '{topic}.DLT'")
+        return self
 
 
 class DbExpect(Strict):

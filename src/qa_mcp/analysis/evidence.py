@@ -8,12 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import yaml
 
 from qa_mcp.analysis.grouping import group_failures, normalize
 from qa_mcp.config.models import ServiceMap
 from qa_mcp.infra.docker import docker_health, docker_logs
-from qa_mcp.paths import evidence_file, group_index_file, project_root, reports_root, run_dir
+from qa_mcp.paths import evidence_file, group_index_file, reports_root, run_dir
 
 LOG_LIMIT = 50
 BODY_LIMIT = 4096
@@ -108,7 +107,8 @@ async def publish_run(
     run: dict[str, Any],
     pairs: list[tuple[dict[str, Any], list[dict[str, Any]]]],
 ) -> None:
-    service_map = _load_map()
+    env = run.get("env")
+    service_map = _load_map(env if isinstance(env, str) else None)
     flows = list(service_map.flows)
     containers = [entry.container for entry in service_map.services.values() if entry.container]
     started = run.get("started_at")
@@ -262,8 +262,8 @@ def load_group_index(group_id: str) -> dict[str, Any] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
-def service_map_view(service: str | None = None) -> dict[str, Any]:
-    service_map = _load_map()
+def service_map_view(service: str | None = None, map_name: str | None = None) -> dict[str, Any]:
+    service_map = _load_map(name=map_name)
     if service is None:
         return {
             "services": sorted(service_map.services),
@@ -308,10 +308,11 @@ async def fetch_trace(trace_id: str) -> dict[str, object] | None:
     return _summarize_trace(payload)
 
 
-def _load_map() -> ServiceMap:
-    path = project_root() / "examples" / "service-map.yaml"
-    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return ServiceMap.model_validate(loaded)
+def _load_map(env: str | None = None, name: str | None = None) -> ServiceMap:
+    """The map a run's environment names, else the project's map (config.load)."""
+    from qa_mcp.config.load import environment_map, load_service_map
+
+    return load_service_map(name or environment_map(env))
 
 
 async def _logs(containers: list[str], since: float) -> dict[str, list[str]]:
