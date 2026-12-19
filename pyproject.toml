@@ -22,7 +22,6 @@ dependencies = [
     "junit-xml>=1.9",
     "mcp[cli]",
     "openapi-spec-validator>=0.9.0",
-    "orjson>=3.13.0",
     "pathspec>=1.1.1",
     "prance>=26.7.19.0",
     "prometheus-client>=0.27.0",

@@ -1,13 +1,13 @@
 """Scrub every tool return value and exception message."""
 
 import inspect
+import json
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import orjson
 import structlog
 
 from qa_mcp.ops.metrics import TOOL_CALLS
@@ -72,7 +72,7 @@ def _audit(fn: Tool, args: tuple[Any, ...], kwargs: dict[str, Any], status: str)
     path = Path(os.environ.get("QA_MCP_AUDIT", str(reports_root() / "audit.jsonl")))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("ab") as handle:
-        handle.write(orjson.dumps(record) + b"\n")
+        handle.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
 
 
 def _failure(exc: Exception) -> dict[str, Any]:

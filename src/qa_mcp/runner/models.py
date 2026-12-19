@@ -28,7 +28,7 @@ class Failure(BaseModel):
 class EffectReport(BaseModel):
     expectation: str
     met: bool
-    stage: Literal["","database","publish","consume","business","final"] = ""
+    stage: Literal["", "database", "publish", "consume", "business", "final"] = ""
     published: bool = False
     matched: list[str] = Field(default_factory=list)
     near_misses: list[str] = Field(default_factory=list)

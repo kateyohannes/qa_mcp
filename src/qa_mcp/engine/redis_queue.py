@@ -1,9 +1,9 @@
 """Redis Streams job queue. A dead worker's job is reclaimed, then acked once."""
 
+import json
 import os
 from typing import Any
 
-import orjson
 import redis.asyncio as redis
 
 from qa_mcp.engine.queue import Job
@@ -140,7 +140,7 @@ def _job(delivery: object, fields: dict[Any, Any]) -> Job:
 
 
 def dumps(payload: object) -> bytes:
-    return orjson.dumps(payload)
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 async def _sleep() -> None:
