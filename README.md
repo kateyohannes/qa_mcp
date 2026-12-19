@@ -1,35 +1,78 @@
-# qa-mcp
+# QA-MCP
 
-An MCP server that does Quality Assurance across a multi-service system. It connects to
-databases, message brokers, caches, containers and secret stores. It reads OpenAPI specs,
-runs API, functional, load and performance tests, and gives the results to an AI agent
-for analysis.
+QA-MCP is a Model Context Protocol server for testing distributed applications. It lets
+an agent run repeatable scenarios and check what happened **after** the API responded.
+For example, a checkout test can verify the order row, payment event, consumer result
+and final inventory balance instead of stopping at `201 Created`.
 
-> **Status (2026-12-18, v0.3.0, branch `e2e-journeys`): journeys (Kafka/NATS/RabbitMQ), Debezium CDC, HTTP/WS/SSE/TCP steps, probes, correlation, spawned workers, and production hardening (`infra` results, self-healing watchers, readiness, logging, shutdown/recovery, CI). 351 unit tests pass and the integration suite passes on the test bed (55/56, one order-dependent flake; Oracle CDC not run). MCP over stdio, or streamable HTTP with a bearer token (`QA_MCP_TRANSPORT=http`).** New here? Start with [docs/15-getting-started-on-your-project.md](docs/15-getting-started-on-your-project.md).
-> Details: [docs/AUDIT.md](docs/AUDIT.md). Setup: [docs/START-HERE.md](docs/START-HERE.md).
+[Global install](#install-globally) · [Project install](#install-for-one-project) ·
+[Verify setup](#verify-your-setup) · [Example journey](testbed/commerce/README.md) ·
+[Project guide](docs/15-getting-started-on-your-project.md)
 
-Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
+## Readiness rating
+
+**v0.3.0: 3/5 — suitable for controlled staging.** This is a project assessment,
+not a benchmark, user review or production certification. The scale is: 1 prototype,
+2 local tests, 3 integrated staging, 4 verified production read-only operation,
+5 sustained production operation with recovery evidence.
+
+The [commerce lab](testbed/commerce/README.md) exercises real services, failures and
+compensation. Production readiness still requires target-specific checks of observer
+permissions, redaction, isolation, sustained load and recovery. A healthy MCP process
+does not prove that the application or its dependencies are healthy.
+
+For production targets set `is_production: true` explicitly. The policy permits
+introspection and blocks scenario writes, load and chaos. Enable `allow_production_reads`
+only for approved, side-effect-free GET requests. Use least-privilege credentials.
+See [production limits](docs/14-production-readiness.md).
+
+## Capabilities
+
+- **Discover services:** inspect OpenAPI and AsyncAPI contracts, schema metadata,
+  containers and service maps. Compare the expected topology with the running system.
+- **Run scenarios:** chain HTTP, WebSocket, SSE and TCP steps, extract values, test
+  role-specific outcomes and clean up fixtures. Run suites from MCP or the CLI.
+- **Trace side effects:** correlate database changes, Kafka, NATS or RabbitMQ messages,
+  Redis state and Docker logs. Use independent SQL probes for final-state assertions.
+  Broker acknowledgements alone do not prove that business logic completed.
+- **Diagnose regressions:** group failures, inspect evidence, write reports and compare
+  performance runs against a baseline. Load tests require k6 and environment opt-in.
+
+## Prerequisites
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), Git and Python
+3.12 or newer. Clone the source once, then choose **one** installation below.
+Examples use macOS/Linux and Cursor. Merge the `qa-mcp` entry into any existing
+`mcpServers` object; do not replace other servers.
+
+```bash
+git clone https://github.com/kateyohannes/qa_mcp.git
+cd qa_mcp
+```
 
 ## Install globally
 
-`uv tool install` does not take `--all-extras`. Name the extras on the path. This puts `qa-mcp`, `qa-mcp-cli`, and `qa-worker` on your PATH (`~/.local/bin`). `--editable` follows this checkout, so you do not reinstall after every edit. Drop `--editable` for a frozen wheel; that wheel keeps reports and the SQLite store in `~/.qa-mcp`.
+Use this option for one installation across Cursor projects and sessions.
 
 ```bash
-uv tool install --editable --force \
-  "$HOME/Development/_personal_project/mcp/qa_mcp[fuzz,mongo,mysql,nats,oracle,rabbitmq,vault]"
+uv tool install --editable '.[all]'
+uv tool update-shell
+uv tool dir --bin
 ```
 
-Omit extras you do not use, for example `[mongo,vault]`. Kafka, Postgres, Redis, and Docker are always installed.
+This installs `qa-mcp`, `qa-mcp-cli` and `qa-worker`. Keep the checkout in place for
+editable installs, or omit `--editable` for a standalone installation. Replace `.[all]`
+with `.` for core dependencies or `.[mongo,nats]` for selected extras.
 
-Cursor does not see a binary until you register it. In `~/.cursor/mcp.json` (every session) or a project's `.cursor/mcp.json` (that project only):
+In `~/.cursor/mcp.json`, use the executable in the directory printed above:
 
 ```json
 {
   "mcpServers": {
     "qa-mcp": {
-      "command": "qa-mcp",
+      "command": "${userHome}/.local/bin/qa-mcp",
       "env": {
-        "QA_MCP_WORKSPACE": "${workspaceFolder}"
+        "QA_MCP_WORKSPACE_HINT": "${workspaceFolder}"
       }
     }
   }
@@ -37,6 +80,55 @@ Cursor does not see a binary until you register it. In `~/.cursor/mcp.json` (eve
 ```
 
 The global Cursor registration above creates `.qa-mcp/` inside the active project at startup.
+If Cursor leaves the hint unresolved, the server uses a recognizable project working
+directory or a temporary session directory (deleted on normal exit). Check `health`
+before testing. If the path is temporary, open a project folder and reconnect.
+If the path is still temporary, use the explicit project registration below.
+
+## Install for one project
+
+For an isolated installation, run this in the **QA-MCP checkout**. This does not
+install anything into your application's Python environment or global PATH.
+
+```bash
+uv sync --locked --all-extras
+pwd
+```
+
+In the **application** folder, create `.cursor/mcp.json`. Replace the first path
+with the checkout printed by `pwd` and the second with the application root:
+
+```json
+{
+  "mcpServers": {
+    "qa-mcp": {
+      "command": "/absolute/path/to/qa_mcp/.venv/bin/qa-mcp",
+      "env": {
+        "QA_MCP_WORKSPACE": "/absolute/path/to/my-application"
+      }
+    }
+  }
+}
+```
+
+Already installed globally? Reuse the global executable as `command` and skip `uv sync`.
+Avoid duplicate active registrations. `QA_MCP_WORKSPACE` takes priority over the hint
+and must identify an existing absolute project directory. Keep machine-specific paths
+out of shared commits.
+
+## Verify your setup
+
+1. Open the application folder in Cursor and restart QA-MCP under **Settings → Tools & MCP**.
+2. Ask the agent: **“Call QA-MCP health and readiness. Show the configuration and report
+   paths, restart status and unhealthy checks. Do not run application tests yet.”**
+3. Confirm `restart_required: false`, `ready: true` and both paths under the intended
+   project's `.qa-mcp/`. Stop if the path belongs to another project or a temporary session.
+4. Add your [environment and first scenario](docs/15-getting-started-on-your-project.md).
+   Validate the scenario and check secret aliases before running it. Start with a
+   documented read-only endpoint in a test environment.
+
+### Project files
+
 Place YAML in `environments/`, `scenarios/`, `suites/`, `load/` and `maps/` inside that folder.
 The default map is `.qa-mcp/service-map.yaml`. Reports, audit logs and SQLite stay under
 `.qa-mcp/reports/` and are ignored by Git. Run `health` to confirm `config_dirs` and `reports_dir`.
@@ -96,6 +188,8 @@ test fixture or dedicated test sink, never codes scraped from application logs.
   This creates disposable PostgreSQL and JetStream containers on random loopback ports.
 
 ## Using with Claude Code
+
+Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
 
 ```bash
 claude mcp add qa-mcp \

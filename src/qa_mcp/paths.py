@@ -1,8 +1,10 @@
 """Locate project files from a name or a path."""
 
+import atexit
 import hashlib
 import os
 import re
+import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,11 +14,43 @@ import yaml
 from qa_mcp.ids import SERVICE, validate_group_id, validate_run_id, validate_service
 
 
+def _client_workspace(hint: str) -> Path:
+    """An editor can launch global servers before a folder is open."""
+    candidate = Path(hint.strip())
+    for path in (candidate, Path.cwd()):
+        if not path.is_absolute() or not path.is_dir():
+            continue
+        root = path.resolve()
+        if root in (Path.home().resolve(), Path(root.anchor), Path.home() / ".cursor"):
+            continue
+        if path == candidate or any(
+            (root / marker).exists()
+            for marker in (
+                ".git",
+                ".qa-mcp",
+                ".cursor",
+                "pyproject.toml",
+                "package.json",
+                "go.mod",
+                "Cargo.toml",
+                "pubspec.yaml",
+                "pom.xml",
+                "build.gradle",
+            )
+        ):
+            return root
+    session = tempfile.TemporaryDirectory(prefix="qa-mcp-session-")
+    atexit.register(session.cleanup)
+    return Path(session.name)
+
+
 def initialize_workspace() -> None:
     """Pin stdio and its child workers to the launching project before opening storage."""
     workspace = os.environ.get("QA_MCP_WORKSPACE", "").strip()
     if os.environ.get("QA_MCP_HOME") or os.environ.get("QA_MCP_CONFIG_ROOTS"):
         return
+    if not workspace and "QA_MCP_WORKSPACE_HINT" in os.environ:
+        workspace = str(_client_workspace(os.environ["QA_MCP_WORKSPACE_HINT"]))
     if not workspace:
         cwd = Path.cwd().resolve()
         if cwd == Path(__file__).resolve().parents[2] or cwd in (Path.home(), Path(cwd.anchor)):

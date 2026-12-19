@@ -34,6 +34,21 @@ def test_workspace_from_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert paths.project_root() == tmp_path / ".qa-mcp"
 
 
+def test_global_workspace_hint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert paths._client_workspace("${workspaceFolder}").resolve().parent != tmp_path
+    (tmp_path / ".git").mkdir()
+    assert paths._client_workspace("${workspaceFolder}") == tmp_path.resolve()
+    other = tmp_path / "other project"
+    other.mkdir()
+    assert paths._client_workspace(str(other)) == other.resolve()
+    monkeypatch.setenv("QA_MCP_HOME", "")
+    monkeypatch.setenv("QA_MCP_WORKSPACE_HINT", str(other))
+    monkeypatch.setenv("QA_MCP_WORKSPACE", "invalid")
+    with pytest.raises(ValueError, match="existing absolute"):
+        paths.initialize_workspace()
+
+
 def test_checkout_is_the_home_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QA_MCP_HOME", raising=False)
     assert (paths.project_root() / "pyproject.toml").is_file()
