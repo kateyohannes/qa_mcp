@@ -125,15 +125,16 @@ def get_venue(venue_id: int) -> JSONResponse:
 
 
 @app.patch("/venues/{venue_id}")
-def update_venue(venue_id: int, body: VenuePatch) -> JSONResponse:
+def update_venue(venue_id: int, body: VenuePatch, request: Request) -> JSONResponse:
     with _db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE venues SET name = COALESCE(%s, name), city = COALESCE(%s, city) "
-                "WHERE id = %s RETURNING id, name, city",
+                "UPDATE venues SET name = COALESCE(%s, name), city = COALESCE(%s, city), "
+                "trace_id = %s WHERE id = %s RETURNING id, name, city",
                 (
                     body.name.strip() if body.name else None,
                     body.city.strip() if body.city else None,
+                    _trace(request),
                     venue_id,
                 ),
             )
@@ -145,12 +146,14 @@ def update_venue(venue_id: int, body: VenuePatch) -> JSONResponse:
 
 
 @app.delete("/venues/{venue_id}")
-def delete_venue(venue_id: int) -> JSONResponse:
+def delete_venue(venue_id: int, request: Request) -> JSONResponse:
+    trace = _trace(request)
     with _db() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM events WHERE venue_id = %s", (venue_id,))
             if cur.fetchone() is not None:
                 return JSONResponse({"detail": "venue still has events"}, status_code=409)
+            cur.execute("UPDATE venues SET trace_id = %s WHERE id = %s", (trace, venue_id))
             cur.execute("DELETE FROM venues WHERE id = %s RETURNING id", (venue_id,))
             row = cur.fetchone()
         conn.commit()
@@ -227,19 +230,20 @@ def get_event(event_id: int) -> JSONResponse:
 
 
 @app.patch("/events/{event_id}")
-def update_event(event_id: int, body: EventPatch) -> JSONResponse:
+def update_event(event_id: int, body: EventPatch, request: Request) -> JSONResponse:
     if body.status is not None and body.status not in {"draft", "on_sale", "closed"}:
         return JSONResponse({"detail": "status must be draft, on_sale, or closed"}, status_code=422)
     with _db() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "UPDATE events SET name = COALESCE(%s, name), status = COALESCE(%s, status), "
-                "price_cents = COALESCE(%s, price_cents) WHERE id = %s "
+                "price_cents = COALESCE(%s, price_cents), trace_id = %s WHERE id = %s "
                 "RETURNING id, venue_id, name, status, price_cents, capacity",
                 (
                     body.name.strip() if body.name else None,
                     body.status,
                     body.price_cents,
+                    _trace(request),
                     event_id,
                 ),
             )

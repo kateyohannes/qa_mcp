@@ -370,7 +370,10 @@ class Engine:
         failed = len(failing)
         if run_id in self._cancel or run["status"] == "cancelled":
             final = "cancelled"
-        elif failed and all(is_infra(row.get("error")) for row in failing):
+        elif failed and all(
+            is_infra(row.get("error")) or str(row.get("error")).startswith("unverified:")
+            for row in failing
+        ):
             # Nothing was shown to be wrong; the environment could not be checked.
             final = "error"
         elif failed:
@@ -707,11 +710,11 @@ async def _prepare_execution(warnings: list[str]) -> str:
 
 
 def _first_error(steps: object) -> str | None:
-    """First failure as "kind: detail". A real failure is preferred over an infra one, so
-    an error string starting with "infra:" means every failure was infrastructure."""
+    """Prefer a demonstrated defect to unavailable or incomplete evidence."""
     if not isinstance(steps, list):
         return None
     first_infra: str | None = None
+    unverified: str | None = None
     for step in steps:
         if not isinstance(step, dict) or step.get("ok"):
             continue
@@ -722,10 +725,13 @@ def _first_error(steps: object) -> str | None:
             if not isinstance(item, dict):
                 continue
             text = f"{item.get('kind')}: {item.get('detail')}"
+            if item.get("kind") == "unverified":
+                unverified = unverified or text
+                continue
             if item.get("kind") != "infra":
                 return text
             first_infra = first_infra or text
-    return first_infra
+    return first_infra or unverified
 
 
 def is_infra(error: object) -> bool:

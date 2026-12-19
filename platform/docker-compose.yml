@@ -1,0 +1,114 @@
+# Local school platform. The shop testbed in ../testbed is unchanged.
+name: edunex-platform
+
+x-api: &api
+  build: .
+  environment: &db
+    DATABASE_URL: postgresql://edunex:edunex-dev-only@postgres:5432/edunex
+    EDUNEX_INTERNAL_TOKEN: dev-internal-token
+  depends_on:
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  postgres:
+    build: ../testbed/postgres
+    command: ["postgres", "-c", "wal_level=logical", "-c", "output_plugin_libraries=wal2json,pgoutput", "-c", "max_slot_wal_keep_size=256MB"]
+    environment:
+      POSTGRES_USER: edunex
+      POSTGRES_PASSWORD: edunex-dev-only
+      POSTGRES_DB: edunex
+    ports: ["127.0.0.1:${PLATFORM_PG_PORT:-54321}:5432"]
+    volumes:
+      - edunex-pg:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "edunex", "-d", "edunex"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  identity:
+    <<: *api
+    command: ["uvicorn", "edunex.identity:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: &http
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  organization:
+    <<: *api
+    command: ["uvicorn", "edunex.organization:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  people:
+    <<: *api
+    command: ["uvicorn", "edunex.people:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  academics:
+    <<: *api
+    command: ["uvicorn", "edunex.academics:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  assessment:
+    <<: *api
+    command: ["uvicorn", "edunex.assessment:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  billing:
+    <<: *api
+    command: ["uvicorn", "edunex.billing:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  messaging:
+    <<: *api
+    command: ["uvicorn", "edunex.messaging:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  audit:
+    <<: *api
+    command: ["uvicorn", "edunex.audit:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck: *http
+
+  gateway:
+    <<: *api
+    command: ["uvicorn", "edunex.gateway:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *db
+      IDENTITY_URL: http://identity:8000
+      ORGANIZATION_URL: http://organization:8000
+      PEOPLE_URL: http://people:8000
+      ACADEMICS_URL: http://academics:8000
+      ASSESSMENT_URL: http://assessment:8000
+      BILLING_URL: http://billing:8000
+      MESSAGING_URL: http://messaging:8000
+      AUDIT_URL: http://audit:8000
+    ports: ["127.0.0.1:${PLATFORM_HTTP_PORT:-8081}:8000"]
+    depends_on:
+      identity:
+        condition: service_healthy
+      organization:
+        condition: service_healthy
+      people:
+        condition: service_healthy
+      academics:
+        condition: service_healthy
+      assessment:
+        condition: service_healthy
+      billing:
+        condition: service_healthy
+      messaging:
+        condition: service_healthy
+      audit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  edunex-pg:

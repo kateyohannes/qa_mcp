@@ -39,7 +39,12 @@ async def run_probes(
     for report in reports:
         result.effects.append(report)
         if not report.met:
-            result.failures.append(Failure(kind="effect", detail=f"{report.expectation} not met"))
+            result.failures.append(
+                Failure(
+                    kind="infra" if report.unavailable else "effect",
+                    detail=f"{report.expectation} not met",
+                )
+            )
     result.ok = not result.failures
 
 
@@ -53,15 +58,20 @@ async def _poll(
 ) -> EffectReport:
     deadline = time.monotonic() + wait_s(probe.within)
     last = "not run"
+    negative = probe.rows == 0
     while True:
         try:
             ok, last = await observe(probe, environment, resolver, context, secret)
+            error = ""
         except Exception as exc:
             ok, last = False, f"error: {REDACTOR.scrub(str(exc))}"[:300]
-        if ok or time.monotonic() >= deadline:
+            error = last
+        if (not ok if negative else ok) or time.monotonic() >= deadline:
             return EffectReport(
                 expectation=f"probe {probe.name}",
+                stage=probe.stage if probe.sql and (probe.expect or probe.rows is not None) else "",
                 met=ok,
+                unavailable=error,
                 matched=[last] if ok else [],
                 near_misses=[] if ok else [last],
             )
@@ -137,6 +147,8 @@ def check_http(
     context: dict[str, Any],
     secret: Callable[[str], str],
 ) -> Observation:
+    if probe.status is None and not 200 <= status < 300:
+        return False, f"status {status} outside default 2xx"
     if probe.status is not None and status != probe.status:
         return False, f"status {status} ≠ {probe.status}"
     for expression, expected in probe.expect.items():
@@ -145,7 +157,10 @@ def check_http(
         if not matches:
             return False, f"{expression} found nothing"
         if not same(matches[0].value, wanted):
-            return False, f"{expression}: {matches[0].value!r} ≠ {wanted!r}"
+            values = REDACTOR.scrub({expression: [matches[0].value, wanted]})[expression]
+            if isinstance(values, list):
+                return False, f"{expression}: {values[0]!r} ≠ {values[1]!r}"
+            return False, f"{expression}: value mismatch"
     return True, f"status {status}" + (
         f", {len(probe.expect)} field(s) matched" if probe.expect else ""
     )
@@ -166,8 +181,11 @@ def check_rows(
         for column, expected in probe.expect.items():
             wanted = _render_value(expected, context, secret)
             actual = first.get(column.lower())
-            if not same(actual, wanted):
-                return False, f"{column}: {actual!r} ≠ {wanted!r}"
+            if column.lower() not in first or not same(actual, wanted):
+                values = REDACTOR.scrub({column: [actual, wanted]})[column]
+                if isinstance(values, list):
+                    return False, f"{column}: {values[0]!r} ≠ {values[1]!r}"
+                return False, f"{column}: value mismatch"
     return True, f"{len(rows)} row(s)"
 
 
@@ -180,7 +198,7 @@ async def _sql(kind: str, url: str, sql: str, params: dict[str, object]) -> list
             await conn.set_read_only(True)
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(sql, params)  # named placeholders: %(name)s
-                return [dict(row) for row in await cur.fetchmany(100)]
+                return [dict(row) for row in await cur.fetchmany(101)]
     if kind == "mysql":
         return await asyncio.to_thread(_mysql, url, sql, params)
     return await asyncio.to_thread(_oracle, url, sql, params)
@@ -205,8 +223,9 @@ def _mysql(url: str, sql: str, params: dict[str, object]) -> list[dict[str, obje
     )
     try:
         with connection.cursor() as cursor:
+            cursor.execute("START TRANSACTION READ ONLY")
             cursor.execute(sql, params)
-            return [dict(row) for row in cursor.fetchmany(100)]
+            return [dict(row) for row in cursor.fetchmany(101)]
     finally:
         connection.close()
 
@@ -221,8 +240,9 @@ def _oracle(url: str, sql: str, params: dict[str, object]) -> list[dict[str, obj
     connection = oracledb.connect(user=user, password=password, dsn=dsn)
     try:
         with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION READ ONLY")
             cursor.execute(sql, params)
             names = [str(d[0]) for d in cursor.description or []]
-            return [dict(zip(names, row, strict=False)) for row in cursor.fetchmany(100)]
+            return [dict(zip(names, row, strict=False)) for row in cursor.fetchmany(101)]
     finally:
         connection.close()

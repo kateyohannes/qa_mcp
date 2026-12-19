@@ -1,0 +1,85 @@
+scenario: edunex_admin
+tags: [edunex, e2e]
+continue_on_failure: true
+steps:
+  - name: ready
+    call: GET /health/ready
+    service: edunex
+    expect:
+      status: 200
+  - name: bad_login
+    call: POST /api/v1/session
+    service: edunex
+    body:
+      login: almaz
+      password: not-the-password
+    expect:
+      status: 401
+  - name: branches_without_session
+    call: GET /api/v1/branches
+    service: edunex
+    expect:
+      status: 401
+  - name: sign_in
+    call: POST /api/v1/session
+    service: edunex
+    body:
+      login: almaz
+      password: mrgj-nkfh-742j
+    expect:
+      status: 200
+  - name: short_password
+    call: PUT /api/v1/me/password
+    service: edunex
+    body:
+      current: mrgj-nkfh-742j
+      new: short
+    expect:
+      status: 422
+  - name: change_password
+    call: PUT /api/v1/me/password
+    service: edunex
+    body:
+      current: mrgj-nkfh-742j
+      new: "Hillside-QA-2026!"
+    expect:
+      status: 200
+  - name: invalid_branch
+    call: POST /api/v1/branches
+    service: edunex
+    body:
+      branches:
+        - { code: X, name: Too Short, type: CAMPUS }
+    expect:
+      status: 422
+  - name: add_branch
+    call: POST /api/v1/branches
+    service: edunex
+    body:
+      branches:
+        - { code: BOLE, name: Bole Campus, type: CAMPUS }
+    expect:
+      status: 200
+  - name: add_branch_again
+    call: POST /api/v1/branches
+    service: edunex
+    body:
+      branches:
+        - { code: BOLE, name: Bole Campus, type: CAMPUS }
+    expect:
+      status: 409
+  - name: list_branches
+    call: GET /api/v1/branches
+    service: edunex
+    expect:
+      status: 200
+  - name: sign_out
+    call: DELETE /api/v1/session
+    service: edunex
+    expect:
+      status: 204
+  - name: branches_after_sign_out
+    call: GET /api/v1/branches
+    service: edunex
+    expect:
+      status: 401

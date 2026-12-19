@@ -1,5 +1,6 @@
 """NATS core subscriber. arm() subscribes; collect() returns messages published after that."""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -65,7 +66,7 @@ class NatsWatcher:
         self._js: Any = None
         self._subjects: set[str] = set()
         self._floors: dict[str, int] = {}
-        self._seen: set[tuple[str, int]] = set()
+        self._read_lock = asyncio.Lock()
         self._consumers: list[tuple[str, str]] = []
 
     async def start(self) -> None:
@@ -108,11 +109,13 @@ class NatsWatcher:
         await self.start()
         client = self._client
         named = [item for item in (streams or []) if item]
+        starts: dict[str, int] = {}
         if named and client is not None:
             self._js = client.jetstream()
             for stream in named:
                 info = await self._js.stream_info(stream)
-                self._floors[stream] = int(info.state.last_seq)
+                starts[stream] = int(info.state.last_seq)
+                self._floors.setdefault(stream, starts[stream])
         elif client is not None:
             for subject in entities:
                 if subject in self._subjects:
@@ -123,22 +126,40 @@ class NatsWatcher:
             if pair not in self._consumers:
                 self._consumers.append(pair)
                 await self._watch_dead_letters(*pair)
+        if client is not None:
+            await client.flush()
         return Cursor(
             watcher=self.name,
-            position={"seq": self.ring.seq, "entities": entities, "streams": named},
+            position={
+                "seq": self.ring.seq,
+                "entities": entities,
+                "streams": named,
+                "starts": starts,
+            },
         )
 
     async def collect(self, cursor: Cursor, until: datetime) -> list[ChangeEvent]:
-        await self._read_after_floor()
-        await self._apply_acks()
+        async with self._read_lock:
+            await self._read_after_floor()
+            await self._apply_acks()
         start = position_int(cursor.position, "seq")
         raw = cursor.position.get("entities")
         names = {str(item) for item in raw} if isinstance(raw, list) else set()
-        return [
-            event
-            for event in self.ring.since(start)
-            if event.ts <= until and (not names or event.entity in names)
-        ]
+        starts = cursor.position.get("starts")
+
+        def relevant(event: ChangeEvent) -> bool:
+            if event.op == "dead":
+                return True
+            data = event.raw or {}
+            stream = data.get("stream")
+            if isinstance(starts, dict) and starts:
+                if not isinstance(stream, str) or stream not in starts:
+                    return False
+                if position_int(data, "seq") <= starts[stream]:
+                    return False
+            return not names or event.entity in names
+
+        return [event for event in self.ring.since(start) if event.ts <= until and relevant(event)]
 
     async def _read_after_floor(self) -> None:
         js = self._js
@@ -148,17 +169,14 @@ class NatsWatcher:
             info = await js.stream_info(stream)
             last = int(info.state.last_seq)
             for seq in range(floor + 1, last + 1):
-                if (stream, seq) in self._seen:
-                    continue
                 try:
                     msg = await js.get_msg(stream, seq=seq)
                 except Exception as exc:
                     # Deleted (work-queue retention, purge) or a transient error: retried on
                     # the next collect, and kept in health for the record.
                     self.health.note(f"{stream} seq {seq}: {exc}")
-                    continue
-                self._seen.add((stream, seq))
-                data = bytes(msg.data).decode("utf-8", errors="replace")[:500]
+                    raise RuntimeError(f"missing JetStream evidence {stream}:{seq}") from exc
+                data = bytes(msg.data).decode("utf-8", errors="replace")
                 self.ring.append(
                     ChangeEvent(
                         source=self.name,
@@ -170,6 +188,7 @@ class NatsWatcher:
                         raw={"seq": seq, "stream": stream, "headers": _headers(msg)},
                     )
                 )
+                self._floors[stream] = seq
 
     async def _apply_acks(self) -> None:
         js = self._js
@@ -239,7 +258,7 @@ class NatsWatcher:
             await client.drain()
 
     async def _on_message(self, msg: Any) -> None:
-        data = bytes(msg.data).decode("utf-8", errors="replace")[:500]
+        data = bytes(msg.data).decode("utf-8", errors="replace")
         self.ring.append(
             ChangeEvent(
                 source=self.name,

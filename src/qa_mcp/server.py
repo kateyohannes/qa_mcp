@@ -1,8 +1,10 @@
 """MCP entrypoint. Tools stay deterministic; the agent plans and reads results."""
 
+import hashlib
 import time
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -48,7 +50,7 @@ from qa_mcp.secrets.logging import configure_logging
 from qa_mcp.secrets.redact import REDACTOR
 from qa_mcp.secrets.resolver import SecretResolver
 from qa_mcp.spec.asyncapi import load_asyncapi as load_asyncapi_spec
-from qa_mcp.spec.openapi import SPECS
+from qa_mcp.spec.openapi import bound_spec
 from qa_mcp.spec.openapi import describe_endpoint as describe_endpoint_spec
 from qa_mcp.spec.openapi import list_endpoints as list_endpoints_spec
 from qa_mcp.spec.openapi import load_openapi as load_openapi_spec
@@ -60,8 +62,33 @@ configure_logging()
 _ARMS: dict[str, list[tuple[Any, Cursor]]] = {}
 _STARTED = time.monotonic()
 
+
+def _fingerprint() -> str:
+    root = Path(__file__).parent
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        digest.update(str(path.relative_to(root)).encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:20]
+
+
+_LOADED = _fingerprint()
+_START_TIME = datetime.now(UTC).isoformat()
+
 # mcp 2 renamed FastMCP to MCPServer. stdio is still the default transport.
-mcp = MCPServer("qa-mcp", version=__version__)
+mcp = MCPServer(
+    "qa-mcp",
+    version=__version__,
+    instructions=(
+        "For QA-MCP testing follow the qa_workflow prompt or qa-mcp skill. "
+        "Confirm workspace and scope with health, map infrastructure, check secret aliases "
+        "and readiness, verify each service, then inspect schemas and API/event contracts. "
+        "Plan endpoint and role coverage before writes. Use isolated test identities and "
+        "approved test OTP fixtures or sinks only. Trace each operation through committed "
+        "data, broker, consumer, cache, logs and final state as applicable. Journal redacted "
+        "steps in the project's reports directory. Missing proof is NOT VERIFIED, not PASS."
+    ),
+)
 
 
 @mcp.tool()
@@ -70,11 +97,18 @@ def health() -> dict[str, Any]:
     """Liveness: version, uptime and the state of opened watchers. `status` is "ok" while the
     server answers; `degraded` lists watchers that are reconnecting. Use `readiness` for the
     store / queue / worker checks."""
+    from qa_mcp.paths import config_roots, project_root, reports_root
+
     watchers = get_hub().health()
     degraded = sorted(name for name, entry in watchers.items() if entry.get("state") != "running")
     return {
         "status": "ok",
         "version": __version__,
+        "config_dirs": [str(path) for path in config_roots() or [project_root()]],
+        "reports_dir": str(reports_root()),
+        "started_at": _START_TIME,
+        "source_fingerprint": _LOADED,
+        "restart_required": _LOADED != _fingerprint(),
         "uptime_s": round(time.monotonic() - _STARTED, 1),
         "watchers": {name: entry.get("state") for name, entry in watchers.items()},
         "degraded": degraded,
@@ -162,9 +196,11 @@ async def run_step(env: str, step_yaml: str, vars: dict[str, Any] | None = None)
     from qa_mcp.policy import require, scenario_action
 
     require(environment, scenario_action(load_scenario_from_step(step, vars or {})))
-    if step.expect.schema_ and step.service and step.service not in SPECS:
+    if step.expect.schema_ and step.service:
         base = environment.base_urls[step.service].rstrip("/")
-        load_openapi_spec(step.service, f"{base}/openapi.json")
+        source = environment.spec_sources.get(step.service)
+        if bound_spec(step.service, base, source) is None:
+            load_openapi_spec(step.service, source or f"{base}/openapi.json")
     scenario = load_scenario_from_step(step, vars or {})
     result = await execute_scenario(scenario, environment, SecretResolver())
     return result.model_dump(mode="json")
@@ -522,6 +558,13 @@ async def check_drift(env: str, map_path: str | None = None) -> dict[str, Any]:
 
 
 @mcp.prompt()
+def qa_workflow() -> str:
+    """Plan and verify distributed workflows, including authentication and evidence reporting."""
+    skill = Path(__file__).parent / "skills" / "qa-mcp" / "SKILL.md"
+    return skill.read_text(encoding="utf-8").split("\n---\n", 1)[-1].strip()
+
+
+@mcp.prompt()
 def analyze_run(run_id: str) -> str:
     """Ask the agent to name the failing service and likely cause for a run."""
     return (
@@ -727,6 +770,10 @@ def main() -> None:
     transport = os.environ.get("QA_MCP_TRANSPORT", "stdio").lower()
     if transport not in {"stdio", "http"}:
         raise SystemExit(f"QA_MCP_TRANSPORT must be stdio or http, not {transport!r}")
+    if transport == "stdio":
+        from qa_mcp.paths import initialize_workspace
+
+        initialize_workspace()
     if transport == "http":
         from qa_mcp.http_transport import HttpConfigError, settings
 

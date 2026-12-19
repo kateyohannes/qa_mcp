@@ -1,0 +1,716 @@
+scenario: edunex_all_anon
+tags: [edunex, coverage]
+continue_on_failure: true
+steps:
+  - name: account-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/account
+    service: edunex
+  - name: account-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/account
+    service: edunex
+  - name: activate-year
+    call: POST /api/v1/academic-years/00000000-0000-0000-0000-000000000001/activate
+    service: edunex
+  - name: add-assessment
+    call: POST /api/v1/assessments
+    service: edunex
+    body: {}
+  - name: add-branches
+    call: POST /api/v1/branches
+    service: edunex
+    body: {}
+  - name: add-classes
+    call: POST /api/v1/classes
+    service: edunex
+    body: {}
+  - name: add-discount
+    call: POST /api/v1/discounts
+    service: edunex
+    body: {}
+  - name: add-entry-window
+    call: POST /api/v1/mark-entry-windows
+    service: edunex
+    body: {}
+  - name: add-fees
+    call: POST /api/v1/fees
+    service: edunex
+    body: {}
+  - name: add-grades
+    call: POST /api/v1/grades
+    service: edunex
+    body: {}
+  - name: add-guardian
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/guardians
+    service: edunex
+    body: {}
+  - name: add-scheme
+    call: POST /api/v1/grading-schemes
+    service: edunex
+    body: {}
+  - name: add-subjects
+    call: POST /api/v1/subjects
+    service: edunex
+    body: {}
+  - name: add-teachers
+    call: POST /api/v1/teachers
+    service: edunex
+    body: {}
+  - name: add-year
+    call: POST /api/v1/academic-years
+    service: edunex
+    body: {}
+  - name: allow-support
+    call: POST /api/v1/support-access
+    service: edunex
+    body: {}
+  - name: approve-branch-move
+    call: POST /api/v1/branch-moves/00000000-0000-0000-0000-000000000001/approve
+    service: edunex
+  - name: approve-grades
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/final-grades/approve
+    service: edunex
+    body: {}
+  - name: approve-promotions
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/promotions/approve
+    service: edunex
+  - name: ask-branch-move
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/branch-moves
+    service: edunex
+    body: {}
+  - name: ask-discount
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/discounts
+    service: edunex
+    body: {}
+  - name: ask-refund
+    call: POST /api/v1/payments/00000000-0000-0000-0000-000000000001/refunds
+    service: edunex
+    body: {}
+  - name: assign-role
+    call: POST /api/v1/users/00000000-0000-0000-0000-000000000001/roles
+    service: edunex
+    body: {}
+  - name: attendance-of-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/attendance
+    service: edunex
+  - name: attendance-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/attendance
+    service: edunex
+  - name: balance-import-template
+    call: GET /api/v1/balance-import/template
+    service: edunex
+  - name: bill
+    call: POST /api/v1/billing
+    service: edunex
+    body: {}
+  - name: cancel-branch-move
+    call: POST /api/v1/branch-moves/00000000-0000-0000-0000-000000000001/cancel
+    service: edunex
+    body: {}
+  - name: change-assessment
+    call: PUT /api/v1/assessments/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-branch
+    call: PUT /api/v1/branches/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-branch-status
+    call: PUT /api/v1/branches/00000000-0000-0000-0000-000000000001/status
+    service: edunex
+    body: {}
+  - name: change-class
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-class-of-students
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/arrivals
+    service: edunex
+    body: {}
+  - name: change-grade
+    call: PUT /api/v1/grades/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-guardian
+    call: PUT /api/v1/guardians/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-guardian-link
+    call: PUT /api/v1/guardian-links/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-mark
+    call: POST /api/v1/marks/00000000-0000-0000-0000-000000000001/change
+    service: edunex
+    body: {}
+  - name: change-message-settings
+    call: PUT /api/v1/messages/settings
+    service: edunex
+    body: {}
+  - name: change-online-payment-settings
+    call: PUT /api/v1/online-payments/settings
+    service: edunex
+    body: {}
+  - name: change-password
+    call: PUT /api/v1/me/password
+    service: edunex
+    body: {}
+  - name: change-role
+    call: PUT /api/v1/roles/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-school
+    call: PUT /api/v1/school
+    service: edunex
+    body: {}
+  - name: change-student
+    call: PUT /api/v1/students/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-subject
+    call: PUT /api/v1/subjects/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-year
+    call: PUT /api/v1/academic-years/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: chapa-webhook
+    call: POST /api/v1/webhooks/chapa
+    service: edunex
+    body: {}
+  - name: check-online-payment
+    call: POST /api/v1/online-payments/00000000-0000-0000-0000-000000000001/check
+    service: edunex
+  - name: class-history
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/classes
+    service: edunex
+  - name: class-subjects
+    call: GET /api/v1/class-subjects
+    service: edunex
+  - name: class-teachers
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/teachers
+    service: edunex
+  - name: classes-of-teacher
+    call: GET /api/v1/teachers/00000000-0000-0000-0000-000000000001/classes
+    service: edunex
+  - name: close-cash
+    call: POST /api/v1/cash-closings
+    service: edunex
+    body: {}
+  - name: close-entry-window
+    call: POST /api/v1/mark-entry-windows/00000000-0000-0000-0000-000000000001/close
+    service: edunex
+  - name: close-year
+    call: POST /api/v1/academic-years/00000000-0000-0000-0000-000000000001/close
+    service: edunex
+    body: {}
+  - name: closing-state
+    call: GET /api/v1/academic-years/00000000-0000-0000-0000-000000000001/closing?branch_id=01a2896e-59c2-7b15-82ef-5fc302c19a38
+    service: edunex
+  - name: confirm-cash
+    call: POST /api/v1/cash-closings/00000000-0000-0000-0000-000000000001/confirm
+    service: edunex
+  - name: confirm-two-factor
+    call: POST /api/v1/me/two-factor/confirm
+    service: edunex
+    body: {}
+  - name: correct-grade
+    call: POST /api/v1/final-grades/00000000-0000-0000-0000-000000000001/correct
+    service: edunex
+    body: {}
+  - name: correct-mark
+    call: POST /api/v1/attendance-records/00000000-0000-0000-0000-000000000001/correct
+    service: edunex
+    body: {}
+  - name: create-role
+    call: POST /api/v1/roles
+    service: edunex
+    body: {}
+  - name: credit-invoice
+    call: POST /api/v1/invoices/00000000-0000-0000-0000-000000000001/credit
+    service: edunex
+    body: {}
+  - name: decide-discount
+    call: POST /api/v1/student-discounts/00000000-0000-0000-0000-000000000001/decide
+    service: edunex
+    body: {}
+  - name: decide-promotion
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/promotions/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: decide-refund
+    call: POST /api/v1/refunds/00000000-0000-0000-0000-000000000001/decide
+    service: edunex
+    body: {}
+  - name: delete-role
+    call: DELETE /api/v1/roles/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: end-access
+    call: POST /api/v1/users/00000000-0000-0000-0000-000000000001/end-access
+    service: edunex
+    body: {}
+  - name: end-fee
+    call: POST /api/v1/student-fees/00000000-0000-0000-0000-000000000001/end
+    service: edunex
+    body: {}
+  - name: end-portal
+    call: POST /api/v1/guardians/00000000-0000-0000-0000-000000000001/login/end
+    service: edunex
+    body: {}
+  - name: end-role
+    call: DELETE /api/v1/role-assignments/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: end-support
+    call: POST /api/v1/support-access/00000000-0000-0000-0000-000000000001/end
+    service: edunex
+  - name: enroll-students
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/enrollments
+    service: edunex
+    body: {}
+  - name: enter-code
+    call: POST /api/v1/session/code
+    service: edunex
+    body: {}
+  - name: enter-marks
+    call: PUT /api/v1/assessments/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+    body: {}
+  - name: fees-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/fees
+    service: edunex
+  - name: final-grades-of-class
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/final-grades?term_id=01a2897e-385f-7f85-80f1-e6ffc9655086
+    service: edunex
+  - name: find-guardian-by-phone
+    call: POST /api/v1/guardians/find
+    service: edunex
+    body: {}
+  - name: give-fee
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/fees
+    service: edunex
+    body: {}
+  - name: grade-corrections
+    call: GET /api/v1/final-grades/00000000-0000-0000-0000-000000000001/corrections
+    service: edunex
+  - name: guardian
+    call: GET /api/v1/guardians/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: hand-in-grades
+    call: POST /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/final-grades
+    service: edunex
+    body: {}
+  - name: health-live
+    call: GET /health/live
+    service: edunex
+  - name: health-ready
+    call: GET /health/ready
+    service: edunex
+  - name: import-balances
+    call: POST /api/v1/branches/00000000-0000-0000-0000-000000000001/balance-import
+    service: edunex
+  - name: import-students
+    call: POST /api/v1/branches/00000000-0000-0000-0000-000000000001/student-import
+    service: edunex
+  - name: income-of-day
+    call: GET /api/v1/finance/day
+    service: edunex
+  - name: invite-user
+    call: POST /api/v1/users
+    service: edunex
+    body: {}
+  - name: invoice
+    call: GET /api/v1/invoices/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: issue-transcript
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/transcripts
+    service: edunex
+  - name: link-guardian
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/guardian-links
+    service: edunex
+    body: {}
+  - name: list-absence-alerts
+    call: GET /api/v1/absence-alerts
+    service: edunex
+  - name: list-assessments
+    call: GET /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/assessments
+    service: edunex
+  - name: list-audit-entries
+    call: GET /api/v1/audit-entries
+    service: edunex
+  - name: list-backups
+    call: GET /api/v1/system/backups
+    service: edunex
+  - name: list-branch-moves
+    call: GET /api/v1/branch-moves
+    service: edunex
+  - name: list-branches
+    call: GET /api/v1/branches
+    service: edunex
+  - name: list-cash-closings
+    call: GET /api/v1/cash-closings
+    service: edunex
+  - name: list-classes
+    call: GET /api/v1/classes?year_id=01a2897e-385f-7a6b-a06f-3c155fc6588f
+    service: edunex
+  - name: list-discounts
+    call: GET /api/v1/discounts
+    service: edunex
+  - name: list-entry-windows
+    call: GET /api/v1/mark-entry-windows
+    service: edunex
+  - name: list-fee-reminders
+    call: GET /api/v1/fee-reminders
+    service: edunex
+  - name: list-fees
+    call: GET /api/v1/fees?year_id=01a2897e-385f-7a6b-a06f-3c155fc6588f
+    service: edunex
+  - name: list-grades
+    call: GET /api/v1/grades
+    service: edunex
+  - name: list-guardians
+    call: GET /api/v1/guardians
+    service: edunex
+  - name: list-guardians-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/guardians
+    service: edunex
+  - name: list-invoices
+    call: GET /api/v1/invoices
+    service: edunex
+  - name: list-messages
+    call: GET /api/v1/messages
+    service: edunex
+  - name: list-online-payments
+    call: GET /api/v1/online-payments
+    service: edunex
+  - name: list-payments
+    call: GET /api/v1/payments
+    service: edunex
+  - name: list-refunds
+    call: GET /api/v1/refunds
+    service: edunex
+  - name: list-roles
+    call: GET /api/v1/roles
+    service: edunex
+  - name: list-rolls
+    call: GET /api/v1/rolls
+    service: edunex
+  - name: list-rules
+    call: GET /api/v1/academic-rules
+    service: edunex
+  - name: list-schemes
+    call: GET /api/v1/grading-schemes
+    service: edunex
+  - name: list-student-discounts
+    call: GET /api/v1/student-discounts
+    service: edunex
+  - name: list-students
+    call: GET /api/v1/students
+    service: edunex
+  - name: list-subjects
+    call: GET /api/v1/subjects
+    service: edunex
+  - name: list-support
+    call: GET /api/v1/support-access
+    service: edunex
+  - name: list-teachers
+    call: GET /api/v1/teachers
+    service: edunex
+  - name: list-transcripts
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/transcripts
+    service: edunex
+  - name: list-users
+    call: GET /api/v1/users
+    service: edunex
+  - name: list-years
+    call: GET /api/v1/academic-years
+    service: edunex
+  - name: mark-history
+    call: GET /api/v1/marks/00000000-0000-0000-0000-000000000001/history
+    service: edunex
+  - name: marks
+    call: GET /api/v1/assessments/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+  - name: marks-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+  - name: marks-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+  - name: me
+    call: GET /api/v1/me
+    service: edunex
+  - name: message-settings
+    call: GET /api/v1/messages/settings
+    service: edunex
+  - name: move-up
+    call: POST /api/v1/branches/00000000-0000-0000-0000-000000000001/promotions/apply
+    service: edunex
+    body: {}
+  - name: my-cash
+    call: GET /api/v1/me/cash?branch_id=01a2896e-59c2-7b15-82ef-5fc302c19a38
+    service: edunex
+  - name: my-children
+    call: GET /api/v1/me/children
+    service: edunex
+  - name: my-classes
+    call: GET /api/v1/me/classes
+    service: edunex
+  - name: my-online-payment
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/online-payments/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: online-payment-settings
+    call: GET /api/v1/online-payments/settings
+    service: edunex
+  - name: open-portal
+    call: POST /api/v1/guardians/00000000-0000-0000-0000-000000000001/login
+    service: edunex
+    body: {}
+  - name: pay-online
+    call: POST /api/v1/me/children/00000000-0000-0000-0000-000000000001/online-payments
+    service: edunex
+    body: {}
+  - name: pay-refund
+    call: POST /api/v1/refunds/00000000-0000-0000-0000-000000000001/pay
+    service: edunex
+    body: {}
+  - name: publish-grades
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/final-grades/publish
+    service: edunex
+    body: {}
+  - name: receipt
+    call: GET /api/v1/payments/00000000-0000-0000-0000-000000000001/receipt
+    service: edunex
+  - name: receipt-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/payments/00000000-0000-0000-0000-000000000001/receipt
+    service: edunex
+  - name: receive-student
+    call: POST /api/v1/branch-moves/00000000-0000-0000-0000-000000000001/receive
+    service: edunex
+    body: {}
+  - name: record-payment
+    call: POST /api/v1/payments
+    service: edunex
+    body: {}
+  - name: register-student
+    call: POST /api/v1/students
+    service: edunex
+    body: {}
+  - name: reinstate-student
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/reinstate
+    service: edunex
+    body: {}
+  - name: reject-branch-move
+    call: POST /api/v1/branch-moves/00000000-0000-0000-0000-000000000001/reject
+    service: edunex
+    body: {}
+  - name: remark
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/report-remarks
+    service: edunex
+    body: {}
+  - name: remind
+    call: POST /api/v1/fee-reminders
+    service: edunex
+    body: {}
+  - name: remove-assessment
+    call: DELETE /api/v1/assessments/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-class
+    call: DELETE /api/v1/classes/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-entry-window
+    call: DELETE /api/v1/mark-entry-windows/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-fee
+    call: DELETE /api/v1/fees/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-grade
+    call: DELETE /api/v1/grades/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-guardian
+    call: DELETE /api/v1/guardians/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-student
+    call: DELETE /api/v1/students/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-subject
+    call: DELETE /api/v1/subjects/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-year
+    call: DELETE /api/v1/academic-years/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: rename-scheme
+    call: PUT /api/v1/grading-schemes/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: reopen-entry-window
+    call: POST /api/v1/mark-entry-windows/00000000-0000-0000-0000-000000000001/reopen
+    service: edunex
+    body: {}
+  - name: reopen-promotions
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/promotions/reopen
+    service: edunex
+    body: {}
+  - name: report-card
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/report-cards/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: report-card-layouts
+    call: GET /api/v1/report-card-layouts
+    service: edunex
+  - name: report-card-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/report-cards/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: report-cards-of-class
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/report-cards?term_id=01a2897e-385f-7f85-80f1-e6ffc9655086
+    service: edunex
+  - name: report-cards-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/report-cards
+    service: edunex
+  - name: report-cards-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/report-cards
+    service: edunex
+  - name: reset-password
+    call: POST /api/v1/users/00000000-0000-0000-0000-000000000001/reset-password
+    service: edunex
+    body: {}
+  - name: restart-fee
+    call: POST /api/v1/fees/00000000-0000-0000-0000-000000000001/restart
+    service: edunex
+  - name: retire-scheme
+    call: POST /api/v1/grading-schemes/00000000-0000-0000-0000-000000000001/retire
+    service: edunex
+  - name: return-cash
+    call: POST /api/v1/cash-closings/00000000-0000-0000-0000-000000000001/return
+    service: edunex
+    body: {}
+  - name: reverse-payment
+    call: POST /api/v1/payments/00000000-0000-0000-0000-000000000001/reverse
+    service: edunex
+    body: {}
+  - name: revoke-transcript
+    call: POST /api/v1/transcripts/00000000-0000-0000-0000-000000000001/revoke
+    service: edunex
+    body: {}
+  - name: roll
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/rolls/2026-12-18
+    service: edunex
+  - name: school
+    call: GET /api/v1/school
+    service: edunex
+  - name: school-details
+    call: GET /api/v1/school/details
+    service: edunex
+  - name: scores
+    call: GET /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/scores
+    service: edunex
+  - name: send-back-grades
+    call: POST /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/final-grades/send-back
+    service: edunex
+    body: {}
+  - name: set-class-teachers
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/teachers
+    service: edunex
+    body: {}
+  - name: set-report-card-layout
+    call: PUT /api/v1/report-card-layouts
+    service: edunex
+    body: {}
+  - name: set-rules
+    call: PUT /api/v1/academic-rules
+    service: edunex
+    body: {}
+  - name: set-sees
+    call: PUT /api/v1/guardian-links/00000000-0000-0000-0000-000000000001/sees
+    service: edunex
+    body: {}
+  - name: set-weights
+    call: POST /api/v1/assessment-weights
+    service: edunex
+    body: {}
+  - name: show-marks
+    call: POST /api/v1/assessments/00000000-0000-0000-0000-000000000001/show
+    service: edunex
+  - name: sign-in
+    call: POST /api/v1/session
+    service: edunex
+    body: {}
+  - name: sign-out-elsewhere
+    call: DELETE /api/v1/me/other-sessions
+    service: edunex
+  - name: start-two-factor
+    call: POST /api/v1/me/two-factor
+    service: edunex
+    body: {}
+  - name: stop-fee
+    call: POST /api/v1/fees/00000000-0000-0000-0000-000000000001/stop
+    service: edunex
+  - name: stop-two-factor
+    call: POST /api/v1/me/two-factor/stop
+    service: edunex
+    body: {}
+  - name: student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: student-import-template
+    call: GET /api/v1/student-import/template
+    service: edunex
+  - name: student-leaves
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/leave
+    service: edunex
+    body: {}
+  - name: suspend-student
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/suspend
+    service: edunex
+    body: {}
+  - name: system-state
+    call: GET /api/v1/system
+    service: edunex
+  - name: take-roll
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/rolls/2026-12-18
+    service: edunex
+    body: {}
+  - name: teacher-leaves
+    call: POST /api/v1/teachers/00000000-0000-0000-0000-000000000001/leave
+    service: edunex
+    body: {}
+  - name: test-message
+    call: POST /api/v1/messages/test
+    service: edunex
+    body: {}
+  - name: transcript
+    call: GET /api/v1/transcripts/00000000-0000-0000-0000-000000000001/pdf
+    service: edunex
+  - name: unlink-guardian
+    call: DELETE /api/v1/guardian-links/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: unpaid
+    call: GET /api/v1/finance/unpaid
+    service: edunex
+  - name: use-credit
+    call: POST /api/v1/students/00000000-0000-0000-0000-000000000001/use-credit
+    service: edunex
+  - name: verify-transcript
+    call: GET /api/v1/verify/NONE
+    service: edunex
+  - name: void-invoice
+    call: POST /api/v1/invoices/00000000-0000-0000-0000-000000000001/void
+    service: edunex
+    body: {}
+  - name: weights
+    call: GET /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/weights
+    service: edunex
+  - name: work-out-year
+    call: POST /api/v1/classes/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex
+    body: {}
+  - name: year-of-class
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex
+  - name: years-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex
+  - name: years-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex
+  - name: sign-out
+    call: DELETE /api/v1/session
+    service: edunex

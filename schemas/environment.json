@@ -228,6 +228,23 @@
       "title": "Name",
       "type": "string"
     },
+    "project": {
+      "default": "",
+      "title": "Project",
+      "type": "string"
+    },
+    "strict_evidence": {
+      "default": false,
+      "title": "Strict Evidence",
+      "type": "boolean"
+    },
+    "spec_sources": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Spec Sources",
+      "type": "object"
+    },
     "base_urls": {
       "additionalProperties": {
         "type": "string"

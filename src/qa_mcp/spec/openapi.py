@@ -353,11 +353,25 @@ def _requirement_names(requirements: object) -> list[str]:
 SPEC_PATHS = ("/openapi.json", "/v3/api-docs", "/swagger.json", "/openapi.yaml", "/api-docs")
 
 
+def bound_spec(service: str, base_url: str, source: str | None = None) -> LoadedSpec | None:
+    """Never substitute a different service or another environment's endpoint."""
+    loaded = SPECS.get(service)
+    if loaded is None:
+        return None
+    if source:
+        return loaded if loaded.source == source else None
+    return loaded if loaded.source.startswith(base_url.rstrip("/") + "/") else None
+
+
 def ensure_loaded(service: str, base_url: str) -> LoadedSpec:
     """The service's OpenAPI: already loaded, or fetched from its base URL at the usual paths
     (FastAPI, springdoc, swagger). The base URL is a configured one, so it passes the
     spec-source allowlist."""
+    # Explicitly imported files remain available to offline discovery. The runner
+    # uses bound_spec directly and requires an environment binding for local files.
     loaded = SPECS.get(service)
+    if loaded and loaded.source.startswith(("http://", "https://")):
+        loaded = bound_spec(service, base_url)
     if loaded is not None:
         return loaded
     tried: list[str] = []
@@ -368,7 +382,7 @@ def ensure_loaded(service: str, base_url: str) -> LoadedSpec:
         except Exception as exc:
             tried.append(f"{path}: {str(exc)[:80]}")
             continue
-        found = SPECS.get(service)
+        found = bound_spec(service, base_url)
         if found is not None and found.endpoints:
             return found
         SPECS.pop(service, None)

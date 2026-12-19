@@ -26,7 +26,13 @@ def _step() -> Step:
                         "op": "INSERT",
                         "match": {"event_id": "{{ event_id }}"},
                     },
-                    {"source": "pg_main", "table": "seats", "op": "UPDATE", "count": 2},
+                    {
+                        "source": "pg_main",
+                        "table": "seats",
+                        "op": "UPDATE",
+                        "count": 1,
+                        "delta": {"available": -2},
+                    },
                 ],
                 "kafka": [
                     {

@@ -7,7 +7,7 @@ connections:
   pg_main:
     kind: postgres
     url: postgresql://qa:qa-pg-Local-7731@localhost:5432/shop
-    read_only: false
+    options: {slot: qa_mcp_perf}
   mongo_audit:
     kind: mongo
     url: mongodb://localhost:27017/?directConnection=true

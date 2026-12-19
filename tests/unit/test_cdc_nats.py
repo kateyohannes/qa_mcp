@@ -34,14 +34,17 @@ def test_unacked_nats_message_fails_consumed_by() -> None:
         kind="nats",
         entity="orders.created",
         op="publish",
+        raw={"stream": "orders"},
         ts=datetime.now(UTC),
     )
-    mark_consumed(event, ack_floor=3, seq=9)
+    mark_consumed(event, ack_floor=3, seq=9, durable="payment")
+    mark_consumed(event, ack_floor=9, seq=9, durable="other")
     expect = NatsExpect(subject="orders.created", stream="orders", consumed_by="payment")
     report = _nats(expect, [event])
     assert report.met is False
-    mark_consumed(event, ack_floor=9, seq=9)
+    mark_consumed(event, ack_floor=9, seq=9, durable="payment")
     assert _nats(expect, [event]).met is True
+    assert not _nats(expect.model_copy(update={"stream": "different"}), [event]).met
 
 
 def test_cdc_collect_respects_offset_floors_and_topics() -> None:

@@ -105,15 +105,15 @@ def get_customer(customer_id: int) -> JSONResponse:
 
 
 @app.patch("/customers/{customer_id}")
-def update_customer(customer_id: int, body: CustomerPatch) -> JSONResponse:
+def update_customer(customer_id: int, body: CustomerPatch, request: Request) -> JSONResponse:
     if body.status is not None and body.status not in {"active", "disabled"}:
         return JSONResponse({"detail": "status must be active or disabled"}, status_code=422)
     with _db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE customers SET name = COALESCE(%s, name), status = COALESCE(%s, status) "
-                "WHERE id = %s RETURNING id, email, name, status",
-                (body.name.strip() if body.name else None, body.status, customer_id),
+                "UPDATE customers SET name = COALESCE(%s, name), status = COALESCE(%s, status), "
+                "trace_id = %s WHERE id = %s RETURNING id, email, name, status",
+                (body.name.strip() if body.name else None, body.status, _trace(request), customer_id),
             )
             row = cur.fetchone()
         conn.commit()
@@ -123,10 +123,16 @@ def update_customer(customer_id: int, body: CustomerPatch) -> JSONResponse:
 
 
 @app.delete("/customers/{customer_id}")
-def delete_customer(customer_id: int) -> JSONResponse:
+def delete_customer(customer_id: int, request: Request) -> JSONResponse:
+    trace = _trace(request)
     with _db() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE addresses SET trace_id = %s WHERE customer_id = %s",
+                (trace, customer_id),
+            )
             cur.execute("DELETE FROM addresses WHERE customer_id = %s", (customer_id,))
+            cur.execute("UPDATE customers SET trace_id = %s WHERE id = %s", (trace, customer_id))
             cur.execute("DELETE FROM customers WHERE id = %s RETURNING id", (customer_id,))
             row = cur.fetchone()
         conn.commit()
@@ -177,9 +183,11 @@ def list_addresses(customer_id: int) -> JSONResponse:
 
 
 @app.delete("/addresses/{address_id}")
-def delete_address(address_id: int) -> JSONResponse:
+def delete_address(address_id: int, request: Request) -> JSONResponse:
+    trace = _trace(request)
     with _db() as conn:
         with conn.cursor() as cur:
+            cur.execute("UPDATE addresses SET trace_id = %s WHERE id = %s", (trace, address_id))
             cur.execute("DELETE FROM addresses WHERE id = %s RETURNING id", (address_id,))
             row = cur.fetchone()
         conn.commit()

@@ -90,6 +90,7 @@ services:
         publishes:
           - broker: nats
             topic: catalog.event.published
+            key: { event_id: "$.response.id" }
       "POST /events/{event_id}/holds":
         writes:
           - source: pg_main
@@ -101,6 +102,7 @@ services:
         publishes:
           - broker: nats
             topic: catalog.hold.created
+            key: { hold_id: "$.response.id" }
 flows:
   - "order.created → payment-svc → payment.completed"
   - "order.created → notification-svc → notification.sent"

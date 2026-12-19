@@ -179,11 +179,11 @@ async def test_same_event_matches_only_its_own_row() -> None:
         seen.add(orders.matched[0])
 
 
-async def test_no_leftover_slot_or_consumer_group() -> None:
+async def test_slot_released_and_no_leftover_consumer_group() -> None:
     from qa_mcp.watchers.kafka import KafkaWatcher
 
     url = "postgresql://qa:qa-pg-Local-7731@localhost:5432/shop"
-    logical = LogicalPostgresWatcher(url, slot="qa_mcp")
+    logical = LogicalPostgresWatcher(url, slot="qa_mcp_integration")
     await logical.start()
     kafka = KafkaWatcher("kafka_main", "localhost:19092")
     await kafka.arm(["order.created"])
@@ -194,10 +194,11 @@ async def test_no_leftover_slot_or_consumer_group() -> None:
     with psycopg.connect(url, connect_timeout=5) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT slot_name, active FROM pg_replication_slots WHERE slot_name LIKE 'qa_mcp%'"
+                "SELECT slot_name, active FROM pg_replication_slots "
+                "WHERE slot_name='qa_mcp_integration'"
             )
             slots = cur.fetchall()
-    assert slots == []
+    assert slots == [("qa_mcp_integration", False)]
     if not group:
         return
     admin = AIOKafkaAdminClient(bootstrap_servers="localhost:19092")

@@ -1,18 +1,20 @@
 """Run scenario steps in order, then always run teardown."""
 
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from qa_mcp.config.models import Environment, Scenario, Step
+from qa_mcp.runner.evidence import grade
 from qa_mcp.runner.infra import kind_for
 from qa_mcp.runner.models import Failure, RedactedRequest, ScenarioResult, StepResult
 from qa_mcp.runner.side_effects import arm_side_effects, collect_side_effects, has_side_effects
 from qa_mcp.runner.step import client, execute_step
 from qa_mcp.secrets.resolver import SecretResolver
-from qa_mcp.spec.openapi import SPECS, LoadedSpec
+from qa_mcp.spec.openapi import bound_spec, load_openapi
 
 
 async def execute_scenario(
@@ -29,6 +31,7 @@ async def execute_scenario(
     WITHIN_SCALE.set(environment.within_scale)
     started = time.perf_counter()
     context: dict[str, Any] = dict(scenario.vars)
+    context.setdefault("run_key", uuid.uuid4().hex[:10].upper())
     steps: list[StepResult] = []
     ok = True
 
@@ -131,9 +134,20 @@ async def _one(
             failures=[Failure(kind="error", detail=str(exc))],
             request=RedactedRequest(method="", url=""),
         )
-    spec: LoadedSpec | None = SPECS.get(step.service) if step.service else None
-    if spec is None and len(SPECS) == 1 and len(environment.base_urls) == 1:
-        spec = next(iter(SPECS.values()))
+    service = step.service or next(iter(environment.base_urls))
+    source = environment.spec_sources.get(service)
+    spec = bound_spec(service, base_url, source)
+    if step.expect.schema_ and spec is None and source:
+        try:
+            load_openapi(service, source)
+            spec = bound_spec(service, base_url, source)
+        except Exception as exc:
+            return StepResult(
+                name=step.name,
+                ok=False,
+                request=RedactedRequest(method="", url=""),
+                failures=[Failure(kind=kind_for(exc), detail=f"OpenAPI: {exc}")],
+            )
     capture: dict[str, object] = {}
     seen_codes: set[str] | None = None
     if step.capture_code is not None:
@@ -190,14 +204,18 @@ async def _one(
                 )
             )
             result.ok = False
-    if step.expect.probe and not [f for f in result.failures if f.kind in {"status", "error"}]:
-        from qa_mcp.runner.probe import run_probes
-
-        await run_probes(step.expect.probe, environment, resolver, context, secret, result)
     if journey is not None:
         from qa_mcp.journey.run import finish
 
         await finish(journey, step, result, capture, context, secret, started)
+    if step.expect.probe and not [f for f in result.failures if f.kind in {"status", "error"}]:
+        from qa_mcp.runner.probe import run_probes
+
+        for stage in ("business", "final"):
+            probes = [p for p in step.expect.probe if p.stage == stage]
+            if probes:
+                await run_probes(probes, environment, resolver, context, secret, result)
+    grade(step, environment, result)
     return result
 
 

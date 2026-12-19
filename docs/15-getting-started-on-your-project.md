@@ -34,6 +34,18 @@ and Schemathesis fuzzing are extras (`oracle`, `mongo`, `mysql`, `rabbitmq`, `na
 only what your stack uses, run e.g. `uv sync --extra mongo --extra vault` instead. A tool that needs a missing extra
 fails with the install command.
 
+To use the same install from any project or Cursor session, install the commands onto your PATH. `uv tool install`
+has no `--all-extras` flag; put the extras in the package path:
+
+```bash
+uv tool install --editable --force \
+  "$HOME/Development/_personal_project/mcp/qa_mcp[fuzz,mongo,mysql,nats,oracle,rabbitmq,vault]"
+which qa-mcp    # ~/.local/bin/qa-mcp
+```
+
+`--editable` tracks this checkout. Without it, qa-mcp is a wheel and its home (reports, SQLite) is `~/.qa-mcp`.
+Re-run the same command after you change dependencies.
+
 ## Step 2 — Create a QA folder inside your project (5 min)
 
 qa-mcp keeps its own examples; your config lives **in your project's repo**, reviewed like code:
@@ -56,11 +68,36 @@ Never put secret values here: only references (`env:`, `file:`, `vault:`), see s
 
 ## Step 3 — Register qa-mcp in Claude Code (5 min)
 
+After the global install, register the binary. The checkout form is the fallback when `qa-mcp` is not on `PATH`.
+
+```bash
+claude mcp add qa-mcp \
+  -e QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa" \
+  -e QA_MCP_LOG_LEVEL=info \
+  -- qa-mcp
+```
+
 ```bash
 claude mcp add qa-mcp \
   -e QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa" \
   -e QA_MCP_LOG_LEVEL=info \
   -- uv run --all-extras --directory ~/Development/_personal_project/mcp/qa_mcp qa-mcp
+```
+
+Cursor: the same server in `~/.cursor/mcp.json` is available in every session. A project's `.cursor/mcp.json` limits it to that project. Set `QA_MCP_CONFIG_ROOTS` to that project's `qa/` folder. `command` is `qa-mcp` after the global install.
+
+```json
+{
+  "mcpServers": {
+    "qa-mcp": {
+      "command": "qa-mcp",
+      "env": {
+        "QA_MCP_CONFIG_ROOTS": "/absolute/path/to/ecommerce/qa",
+        "QA_MCP_LOG_LEVEL": "info"
+      }
+    }
+  }
+}
 ```
 
 - Several projects: `QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa:$HOME/Development/ticketing/qa"`.
@@ -88,7 +125,7 @@ connections:
   pg_main:
     kind: postgres
     url: postgresql://shop:{{ secret:pg_password }}@localhost:5432/shop
-    read_only: false             # see the Postgres note below
+    options: {slot: qa_mcp_shop} # dedicated, already provisioned wal2json slot
   kafka_main:
     kind: kafka
     url: localhost:9092
@@ -109,7 +146,7 @@ Then ask Claude: *"check_secrets for local"* (every reference resolves) and *"re
 
 | Kind | qa-mcp sees | The system must have |
 |---|---|---|
-| `postgres` | row INSERT/UPDATE/DELETE | `read_only: false`: qa-mcp creates a `qa_audit` table and triggers on the tables you check (fine locally/dev). Shared or locked-down DBs: use `cdc` (Debezium) instead |
+| `postgres` | row INSERT/UPDATE/DELETE | Use a dedicated, operator-provisioned `wal2json` slot (`options.slot`) or `cdc`. The reader acknowledges transactions, so never share a slot with another consumer. Legacy `read_only: false` only reads existing `qa_audit` tables and requires pre-installed capture. No mode installs or removes triggers, drops slots or disconnects other clients. Switching back to read-only disarms cached audit reads; existing database objects remain the operator's responsibility. |
 | `cdc` | rows from Debezium topics | a Debezium connector (Postgres `pgoutput`, Oracle LogMiner); `options.topic_prefix`, `trace_column`; for bare table names `default_schema` (MySQL: the database, Oracle: the owner) and `table_case: upper` for Oracle |
 | `mongo` | change streams | a replica set (even single-node `--replSet rs0`) |
 | `mysql` | binlog rows | `binlog_format=ROW`, a user with replication rights |
@@ -297,7 +334,7 @@ for several agents: `QA_MCP_DB=postgresql+asyncpg://…/qa_store`.
 | `untraced-rejected` | same as above |
 | Redis checks never match | `notify-keyspace-events` not enabled |
 | Mongo watcher fails to start | not a replica set |
-| Postgres checks fail on a shared DB | `read_only: true` there; use `cdc` |
+| Postgres checks fail on a shared DB | leave `read_only: true` (logical stream) or use `cdc`; do not install triggers there |
 | consume hop times out under load | consumer lag; raise `within` or let `sanity_drain` wait |
 
 ## First-day checklist

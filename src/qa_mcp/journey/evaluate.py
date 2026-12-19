@@ -141,6 +141,27 @@ class JourneyEvaluator:
                     )
         return self.done()
 
+    def observing(
+        self, events: list[ChangeEvent], offsets: dict[str, dict[tuple[str, int], int]], now: float
+    ) -> bool:
+        """Keep watching exact counts and consumer dead letters after initial success."""
+        pending = False
+        for hop in self.plan.hops:
+            result = self.results[hop.id]
+            if result.status != "passed" or not (
+                hop.consume or (hop.write and hop.write.count is not None)
+            ):
+                continue
+            outcome = self._try(hop, events, offsets)
+            if outcome.status == "failed":
+                result.status = "failed"
+                result.detail = outcome.detail
+                result.matched = outcome.matched
+            else:
+                start = self._passed_at.get(hop.parent or "", self.started)
+                pending |= now < start + wait_s(self._within(hop))
+        return pending
+
     def stop_at_cap(self, cap: str) -> None:
         """The journey's overall cap was reached: hops that were actively waiting become
         `still_running`; hops that never started are skipped because of them."""

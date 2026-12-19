@@ -1,0 +1,119 @@
+# yaml-language-server: $schema=../../schemas/scenario.json
+# One purchase across all five demo services:
+# account-svc → catalog-svc → order-svc checkout → payment-svc → notification-svc
+scenario: shop_checkout
+tags: [shop, e2e]
+steps:
+  - name: create_customer
+    call: POST /customers
+    service: account-svc
+    body:
+      email: shop-e2e@shop.test
+      name: Shop E2E
+    extract:
+      customer_id: $.id
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: customers, op: INSERT, match: { email: shop-e2e@shop.test } }
+
+  - name: create_venue
+    call: POST /venues
+    service: catalog-svc
+    body:
+      name: E2E Hall
+      city: Austin
+    extract:
+      venue_id: $.id
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: venues, op: INSERT, match: { name: "E2E Hall" } }
+
+  - name: publish_event
+    call: POST /events
+    service: catalog-svc
+    body:
+      venue_id: "{{ venue_id }}"
+      name: E2E Show
+      capacity: 25
+      price_cents: 1800
+    extract:
+      event_id: $.id
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: events, op: INSERT, match: { name: "E2E Show" } }
+        - { source: pg_main, table: seats, op: UPDATE, match: { event_id: "{{ event_id }}", available: 25 } }
+      nats:
+        - { subject: catalog.event.published, match: { event_id: "{{ event_id }}" }, within: 5s }
+
+  - name: checkout
+    call: POST /checkouts
+    service: order-svc
+    body:
+      customer_id: "{{ customer_id }}"
+      event_id: "{{ event_id }}"
+      qty: 2
+    extract:
+      checkout_id: $.id
+      order_id: $.order_id
+      hold_id: $.hold_id
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: holds, op: INSERT, match: { event_id: "{{ event_id }}", qty: 2 } }
+        - { source: pg_main, table: orders, op: INSERT, match: { event_id: "{{ event_id }}", qty: 2 } }
+        - { source: pg_main, table: order_items, op: INSERT, match: { event_id: "{{ event_id }}", qty: 2 } }
+        - { source: pg_main, table: checkouts, op: INSERT, match: { customer_id: "{{ customer_id }}" } }
+      nats:
+        - { subject: catalog.hold.created, match: { event_id: "{{ event_id }}", qty: 2 }, within: 5s }
+        - { subject: orders.checkout, match: { order_id: "{{ order_id }}" }, within: 5s }
+
+  - name: capture_payment
+    call: POST /payments
+    service: payment-svc
+    body:
+      order_id: "{{ order_id }}"
+      event_id: "{{ event_id }}"
+      amount_cents: 3600
+    extract:
+      payment_id: $.id
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: payments, op: INSERT, match: { order_id: "{{ order_id }}", status: paid } }
+        - { source: pg_main, table: ledger_entries, op: INSERT, match: { order_id: "{{ order_id }}", kind: capture } }
+        - { source: pg_main, table: notifications, op: INSERT, match: { order_id: "{{ order_id }}", channel: email } }
+        - { source: pg_main, table: delivery_attempts, op: INSERT, match: { channel: email } }
+      nats:
+        - { subject: payments.captured, match: { order_id: "{{ order_id }}" }, within: 5s }
+        - { subject: notifications.requested, match: { order_id: "{{ order_id }}", channel: email }, within: 5s }
+
+  - name: refund
+    call: POST /refunds
+    service: payment-svc
+    body:
+      payment_id: "{{ payment_id }}"
+      amount_cents: 3600
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: refunds, op: INSERT, match: { payment_id: "{{ payment_id }}" }, within: 8s }
+        - { source: pg_main, table: payments, op: UPDATE, match: { status: refunded }, within: 8s }
+        - { source: pg_main, table: ledger_entries, op: INSERT, match: { kind: refund }, within: 8s }
+        - { source: pg_main, table: notifications, op: INSERT, match: { order_id: "{{ order_id }}", channel: email }, within: 8s }
+      nats:
+        - { subject: payments.refunded, match: { payment_id: "{{ payment_id }}" }, within: 8s }
+
+  - name: cancel
+    call: POST /orders/{{ order_id }}/cancel
+    service: order-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: orders, op: UPDATE, match: { status: cancelled }, within: 8s }
+        - { source: pg_main, table: seats, op: UPDATE, match: { event_id: "{{ event_id }}" }, within: 8s }
+        - { source: pg_main, table: notifications, op: INSERT, match: { order_id: "{{ order_id }}", channel: in_app }, within: 8s }
+      nats:
+        - { subject: orders.cancelled, match: { order_id: "{{ order_id }}" }, within: 8s }

@@ -38,8 +38,7 @@ class Armed:
     kafka: KafkaWatcher | None
     logs: list[LogExpect]
     redis: dict[str, Any] = field(default_factory=dict)
-    # Latest collect/offset read error per watcher family, DB source or "<family> consumed_by
-    # <group>"; cleared when a later read succeeds. See runner/infra.py.
+    # Collection gaps persist for this arm. Current offsets can be re-read independently.
     errors: dict[str, str] = field(default_factory=dict)
 
 
@@ -62,7 +61,14 @@ async def arm_side_effects(
     cursors: list[tuple[Any, Cursor]] = []
     kafka: KafkaWatcher | None = None
     try:
+        db_tables: dict[tuple[str, str | None], set[str]] = {}
         for expect in step.expect.db:
+            key = (expect.source, expect.database)
+            db_tables.setdefault(key, set()).add(expect.table)
+        for expect in step.expect.db:
+            tables = db_tables.pop((expect.source, expect.database), None)
+            if tables is None:
+                continue
             kind = environment.connections[expect.source].kind
             opened: Any
             if kind == "mongo":
@@ -79,7 +85,7 @@ async def arm_side_effects(
                 )
             if expect.database and kind != "postgres":
                 raise ValueError(f"{expect.source}: `database` applies to postgres connections")
-            cursors.append((opened, await opened.arm([expect.table])))
+            cursors.append((opened, await opened.arm(sorted(tables))))
         if step.expect.kafka:
             kafka = await hub.open_kafka(environment, resolver)
             topics: list[str] = []
@@ -149,6 +155,13 @@ async def collect_side_effects(
 ) -> None:
     window = collect_window(step, environment)
     deadline = time.monotonic() + window
+    full_window = (
+        any(item.count is not None for item in step.expect.db)
+        or any(log.no_match for log in step.expect.logs)
+        or any(dlq_topics(k) for k in step.expect.kafka)
+        or any(n.dlq for n in step.expect.nats)
+        or any(r.dlq for r in step.expect.rabbit)
+    )
     quiet = 0
     reports: list[EffectReport] = []
     from qa_mcp.correlation import apply as correlate
@@ -156,25 +169,26 @@ async def collect_side_effects(
     while True:
         events = correlate(await _events(armed), environment.correlation)
         events = await _redis_state(armed, step, events, context, secret)
-        offsets: dict[tuple[str, int], int] = {}
+        by_group: dict[str, dict[tuple[str, int], int]] = {}
         if armed.kafka is not None:
             groups = {item.consumed_by for item in step.expect.kafka if item.consumed_by}
             for group in groups:
-                offsets.update(await committed_offsets(armed, group))
+                by_group[group] = await committed_offsets(armed, group)
         reports = evaluate(
             step,
             events,
             result.trace_id,
             context,
             secret,
-            offsets,
-            strict=environment.strict_correlation,
+            {},
+            by_group=by_group,
+            strict=environment.strict_correlation or environment.strict_evidence,
         )
         positive = [item for item in reports if not item.expectation.endswith(" dlq")]
         if all(item.met for item in positive):
             quiet += 1
             dlq_hit = any(not item.met for item in reports if item.expectation.endswith(" dlq"))
-            if dlq_hit or quiet >= 2:
+            if dlq_hit or (quiet >= 2 and not full_window):
                 break
         else:
             quiet = 0
@@ -185,17 +199,25 @@ async def collect_side_effects(
     found = infra.check(
         armed.cursors, armed.errors, datetime.fromtimestamp(armed.since, UTC), datetime.now(UTC)
     )
+    reported: set[str] = set()
     for report in reports:
-        if report.met:
-            continue
-        problem = (
-            None if report.expectation.endswith(" dlq") else found.for_label(report.expectation)
-        )
+        problem = found.for_label(report.expectation)
+        if report.expectation.endswith(" dlq") and report.matched:
+            problem = None
         if problem:
+            report.met = False
+            report.unavailable = problem
+            if problem in reported:
+                continue
+            reported.add(problem)
             result.failures.append(
                 Failure(kind="infra", detail=f"{report.expectation} not verifiable: {problem}")
             )
-        else:
+        elif report.unavailable:
+            result.failures.append(
+                Failure(kind="unverified", detail=f"{report.expectation}: {report.unavailable}")
+            )
+        elif not report.met:
             result.failures.append(Failure(kind="effect", detail=f"{report.expectation} not met"))
     result.ok = not result.failures
 
@@ -268,7 +290,6 @@ async def _events(armed: Armed) -> list[ChangeEvent]:
             name = getattr(watcher, "name", key)
             armed.errors[key] = f"collect from {name} failed: {type(exc).__name__}: {exc}"[:400]
             continue
-        armed.errors.pop(key, None)
         for (_stream, durable), problem in dict(getattr(watcher, "ack_errors", {})).items():
             armed.errors[f"{key} consumed_by {durable}"] = problem
         if key == "nats":
@@ -332,12 +353,23 @@ def evaluate(
     offsets: dict[tuple[str, int], int],
     *,
     strict: bool = False,
+    by_group: dict[str, dict[tuple[str, int], int]] | None = None,
 ) -> list[EffectReport]:
     reports: list[EffectReport] = []
     for db_expect in step.expect.db:
-        reports.append(_db(db_expect, events, trace_id, context, secret, strict))
+        report = _db(db_expect, events, trace_id, context, secret, strict)
+        if db_expect.count != 0:
+            report.stage = "database"
+        reports.append(report)
     for kafka_expect in step.expect.kafka:
-        report, originals = _kafka(kafka_expect, events, trace_id, context, secret, offsets, strict)
+        group_offsets = (
+            offsets if by_group is None else by_group.get(kafka_expect.consumed_by or "", {})
+        )
+        report, originals = _kafka(
+            kafka_expect, events, trace_id, context, secret, group_offsets, strict
+        )
+        report.stage = "consume" if kafka_expect.consumed_by else "publish"
+        report.published = bool(originals)
         reports.append(report)
         reports.append(
             dead_letter(
@@ -356,6 +388,8 @@ def evaluate(
             report, originals = _rabbit_publish(
                 rabbit_expect, events, trace_id, context, secret, strict
             )
+            report.stage = "publish"
+            report.published = bool(originals)
             reports.append(report)
             if rabbit_expect.dlq:
                 reports.append(
@@ -372,6 +406,8 @@ def evaluate(
             reports.append(_rabbit(rabbit_expect, events))
     for nats_expect in step.expect.nats:
         report = _nats(nats_expect, events, trace_id, context, secret, strict)
+        report.stage = "consume" if nats_expect.consumed_by else "publish"
+        report.published = bool(report.matched)
         reports.append(report)
         if nats_expect.dlq:
             originals = [
@@ -411,11 +447,24 @@ def _db(
     ]
     narrowed = _narrow(pool, trace_id, strict, correlated=bool(expect.match))
     rendered = _render_value(expect.match, context, secret)
-    matched = [
-        event for event in narrowed if isinstance(rendered, dict) and _fields(event, rendered)
+    candidates = [
+        event for event in pool if isinstance(rendered, dict) and _fields(event, rendered)
     ]
-    met = _count(matched, expect.count)
-    return _report(label, met, matched, [event for event in pool if event not in matched], trace_id)
+    matched = [event for event in narrowed if event in candidates]
+    met = bool(matched) if expect.count is None else len(matched) == expect.count
+    if expect.delta:
+        met = met and bool(matched) and all(_delta(event, expect.delta) for event in matched)
+    report = _report(
+        label, met, matched, [event for event in pool if event not in matched], trace_id
+    )
+    if (
+        (expect.count is not None or not matched)
+        and any(not event.trace_id and event not in matched for event in candidates)
+        and (not matched or met)
+    ):
+        report.met = False
+        report.unavailable = "matching untraced changes prevent reliable attribution"
+    return report
 
 
 def _kafka(
@@ -441,8 +490,8 @@ def _kafka(
         from qa_mcp.spec.asyncapi import payload_matches
 
         matched = [event for event in matched if payload_matches(expect.topic, event.after)]
-    met = False
-    if matched:
+    met = bool(matched)
+    if matched and expect.consumed_by:
         met = all(_message_consumed(event, offsets) for event in matched)
     report = _report(
         label, met, matched, [event for event in pool if event not in matched], trace_id
@@ -585,7 +634,10 @@ def _nats(
     pool = [
         event
         for event in events
-        if event.kind == "nats" and event.entity == expect.subject and event.op == "publish"
+        if event.kind == "nats"
+        and event.entity == expect.subject
+        and event.op == "publish"
+        and (not expect.stream or (event.raw or {}).get("stream") == expect.stream)
     ]
     narrowed = _narrow(pool, trace_id, strict, correlated=bool(expect.match))
     rendered: object = {}
@@ -605,10 +657,12 @@ def _nats(
             ):
                 met = False
     if met and expect.consumed_by:
-        met = met and all(
-            isinstance(event.raw, dict) and event.raw.get("consumed") is True for event in matched
-        )
-    return _report(label, met, matched, [])
+        for event in matched:
+            raw = event.raw or {}
+            by = raw.get("consumed_by")
+            acked = by.get(expect.consumed_by) if isinstance(by, dict) else raw.get("consumed")
+            met = met and acked is True
+    return _report(label, met, matched, [], trace_id)
 
 
 def _rabbit(expect: RabbitExpect, events: list[ChangeEvent]) -> EffectReport:
@@ -666,28 +720,19 @@ def _narrow(
 
 def _fields(event: ChangeEvent, match: dict[str, Any]) -> bool:
     row = event.after or event.before or {}
-    return all(_values_equal(row.get(str(key)), value) for key, value in match.items())
+    return all(key in row and _values_equal(row[key], value) for key, value in match.items())
 
 
-def _count(matched: list[ChangeEvent], count: int | None) -> bool:
-    if count is None:
-        return bool(matched)
-    if len(matched) == count:
-        return True
-    return len(matched) == 1 and _delta(matched[0]) == count
-
-
-def _delta(event: ChangeEvent) -> int | None:
+def _delta(event: ChangeEvent, expected: dict[str, int | float]) -> bool:
     before = event.before or {}
     after = event.after or {}
-    deltas: list[int] = []
-    for key, value in after.items():
-        previous = before.get(key)
-        if isinstance(previous, int) and isinstance(value, int) and previous != value:
-            deltas.append(abs(value - previous))
-    if len(deltas) == 1:
-        return deltas[0]
-    return None
+    for key, amount in expected.items():
+        old, new = before.get(key), after.get(key)
+        if not isinstance(old, int | float) or not isinstance(new, int | float):
+            return False
+        if isinstance(old, bool) or isinstance(new, bool) or new - old != amount:
+            return False
+    return True
 
 
 def _values_equal(left: object, right: object) -> bool:

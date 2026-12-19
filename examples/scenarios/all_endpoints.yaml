@@ -1,0 +1,287 @@
+# yaml-language-server: $schema=../../schemas/scenario.json
+# Every demo route. Each write checks the row, and each event checks the publish
+# plus the consumer's database write when a service actually consumes it.
+scenario: all_endpoints
+tags: [shop, e2e]
+continue_on_failure: true
+steps:
+  - { name: account_health, call: GET /health, service: account-svc, expect: { status: 200 } }
+  - name: create_customer
+    call: POST /customers
+    service: account-svc
+    body: { email: e2e-chain@shop.test, name: Chain QA }
+    extract: { customer_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: customers, op: INSERT, match: { email: e2e-chain@shop.test, name: Chain QA } }
+  - { name: list_customers, call: GET /customers, service: account-svc, expect: { status: 200 } }
+  - name: get_customer
+    call: GET /customers/{{ customer_id }}
+    service: account-svc
+    expect: { status: 200 }
+  - name: patch_customer
+    call: PATCH /customers/{{ customer_id }}
+    service: account-svc
+    body: { name: Chain QA Updated, status: active }
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: customers, op: UPDATE, match: { name: Chain QA Updated, status: active } }
+  - name: create_address
+    call: POST /customers/{{ customer_id }}/addresses
+    service: account-svc
+    body: { line1: "1 Chain", city: Austin }
+    extract: { address_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: addresses, op: INSERT, match: { line1: "1 Chain", city: Austin } }
+  - name: list_addresses
+    call: GET /customers/{{ customer_id }}/addresses
+    service: account-svc
+    expect: { status: 200 }
+  - name: delete_address
+    call: DELETE /addresses/{{ address_id }}
+    service: account-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: addresses, op: DELETE, match: { line1: "1 Chain" } }
+  - name: delete_customer
+    call: DELETE /customers/{{ customer_id }}
+    service: account-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: customers, op: DELETE, match: { email: e2e-chain@shop.test } }
+
+  - { name: catalog_health, call: GET /health, service: catalog-svc, expect: { status: 200 } }
+  - name: create_venue
+    call: POST /venues
+    service: catalog-svc
+    body: { name: Chain Hall, city: Austin }
+    extract: { venue_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: venues, op: INSERT, match: { name: Chain Hall, city: Austin } }
+  - name: get_venue
+    call: GET /venues/{{ venue_id }}
+    service: catalog-svc
+    expect: { status: 200 }
+  - name: patch_venue
+    call: PATCH /venues/{{ venue_id }}
+    service: catalog-svc
+    body: { city: Dallas }
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: venues, op: UPDATE, match: { city: Dallas } }
+  - name: create_event
+    call: POST /events
+    service: catalog-svc
+    body: { venue_id: "{{ venue_id }}", name: Chain Show, capacity: 30, price_cents: 900 }
+    extract: { event_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: events, op: INSERT, match: { name: Chain Show, capacity: 30 } }
+        - { source: pg_main, table: seats, op: UPDATE, match: { available: 30 } }
+      nats:
+        - { subject: catalog.event.published, match: { event_id: "{{ event_id }}", capacity: 30 }, within: 5s }
+  - name: get_event
+    call: GET /events/{{ event_id }}
+    service: catalog-svc
+    expect: { status: 200 }
+  - name: patch_event
+    call: PATCH /events/{{ event_id }}
+    service: catalog-svc
+    body: { status: on_sale }
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: events, op: UPDATE, match: { status: on_sale } }
+  - name: create_hold
+    call: POST /events/{{ event_id }}/holds
+    service: catalog-svc
+    body: { customer_id: 1, qty: 1 }
+    extract: { hold_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: holds, op: INSERT, match: { qty: 1, status: active } }
+        - { source: pg_main, table: seats, op: UPDATE, match: { available: 29 } }
+      nats:
+        - { subject: catalog.hold.created, match: { hold_id: "{{ hold_id }}", qty: 1 }, within: 5s }
+  - name: release_hold
+    call: DELETE /holds/{{ hold_id }}
+    service: catalog-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: holds, op: UPDATE, match: { status: released } }
+        - { source: pg_main, table: seats, op: UPDATE, match: { available: 30 } }
+  - name: create_empty_venue
+    call: POST /venues
+    service: catalog-svc
+    body: { name: Chain Empty, city: Austin }
+    extract: { empty_venue_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: venues, op: INSERT, match: { name: Chain Empty } }
+  - name: delete_empty_venue
+    call: DELETE /venues/{{ empty_venue_id }}
+    service: catalog-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: venues, op: DELETE, match: { name: Chain Empty } }
+  - name: delete_venue_with_events
+    call: DELETE /venues/{{ venue_id }}
+    service: catalog-svc
+    expect: { status: 409 }
+
+  - { name: order_health, call: GET /health, service: order-svc, expect: { status: 200 } }
+  - name: login
+    call: POST /auth/login
+    service: order-svc
+    body: { username: demo }
+    extract: { token: $.access_token }
+    expect: { status: 200 }
+  - name: create_order
+    call: POST /orders
+    service: order-svc
+    headers: { Authorization: "Bearer {{ token }}" }
+    body: { event_id: 42, qty: 1 }
+    extract: { direct_order_id: $.id }
+    journey: auto
+    journey_overrides:
+      "payment-svc consumes order.created": 45s
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: seats, op: UPDATE, match: { event_id: 42 } }
+        - { source: mongo_audit, table: logs, op: INSERT, match: { event_id: 42, qty: 1 } }
+        - { source: mysql_main, table: payments, op: INSERT, match: { order_id: "{{ direct_order_id }}" }, within: 45s }
+      kafka:
+        - { topic: order.created, consumed_by: notification-svc, match: { id: "{{ direct_order_id }}" }, within: 15s, dlq: [order.dlq] }
+      redis:
+        - { key: "event:42:available", op: decr }
+      rabbit:
+        - { queue: payments, op: ack, within: 45s }
+  - { name: list_orders, call: GET /orders, service: order-svc, expect: { status: 200 } }
+  - name: get_order
+    call: GET /orders/{{ direct_order_id }}
+    service: order-svc
+    headers: { Authorization: "Bearer {{ token }}" }
+    expect: { status: 200 }
+  - name: recreate_customer
+    call: POST /customers
+    service: account-svc
+    body: { email: e2e-chain@shop.test, name: Chain QA }
+    extract: { customer_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: customers, op: INSERT, match: { email: e2e-chain@shop.test } }
+  - name: checkout
+    call: POST /checkouts
+    service: order-svc
+    body: { customer_id: "{{ customer_id }}", event_id: "{{ event_id }}", qty: 1 }
+    extract: { checkout_id: $.id, order_id: $.order_id, checkout_hold_id: $.hold_id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: holds, op: INSERT, match: { qty: 1 } }
+        - { source: pg_main, table: seats, op: UPDATE, match: { available: 29 } }
+        - { source: pg_main, table: orders, op: INSERT, match: { qty: 1, status: created } }
+        - { source: pg_main, table: order_items, op: INSERT, match: { qty: 1, price_cents: 900 } }
+        - { source: pg_main, table: checkouts, op: INSERT, match: { status: placed } }
+      nats:
+        - { subject: catalog.hold.created, match: { qty: 1 }, within: 5s }
+        - { subject: orders.checkout, match: { order_id: "{{ order_id }}", qty: 1 }, within: 5s }
+  - name: get_checkout
+    call: GET /checkouts/{{ checkout_id }}
+    service: order-svc
+    expect: { status: 200 }
+  - name: cancel_order
+    call: POST /orders/{{ direct_order_id }}/cancel
+    service: order-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: orders, op: UPDATE, match: { status: cancelled }, within: 8s }
+        - { source: pg_main, table: seats, op: UPDATE, match: { event_id: 42 }, within: 8s }
+        - { source: pg_main, table: notifications, op: INSERT, match: { channel: in_app }, within: 8s }
+        - { source: pg_main, table: delivery_attempts, op: INSERT, match: { channel: in_app }, within: 8s }
+      nats:
+        - { subject: orders.cancelled, match: { order_id: "{{ direct_order_id }}" }, within: 8s }
+
+  - { name: payment_health, call: GET /health, service: payment-svc, expect: { status: 200 } }
+  - name: capture_payment
+    call: POST /payments
+    service: payment-svc
+    body: { order_id: "{{ order_id }}", event_id: "{{ event_id }}", amount_cents: 900 }
+    extract: { payment_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: payments, op: INSERT, match: { status: paid } }
+        - { source: pg_main, table: ledger_entries, op: INSERT, match: { kind: capture, amount_cents: 900 } }
+        - { source: pg_main, table: notifications, op: INSERT, match: { channel: email } }
+        - { source: pg_main, table: delivery_attempts, op: INSERT, match: { channel: email } }
+      nats:
+        - { subject: payments.captured, match: { order_id: "{{ order_id }}", amount_cents: 900 }, within: 5s }
+        - { subject: notifications.requested, match: { order_id: "{{ order_id }}", channel: email }, within: 5s }
+  - { name: list_payments, call: GET /payments, service: payment-svc, expect: { status: 200 } }
+  - name: get_payment
+    call: GET /payments/{{ payment_id }}
+    service: payment-svc
+    expect: { status: 200 }
+  - name: refund
+    call: POST /refunds
+    service: payment-svc
+    body: { payment_id: "{{ payment_id }}", amount_cents: 900 }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: refunds, op: INSERT, match: { amount_cents: 900 }, within: 8s }
+        - { source: pg_main, table: payments, op: UPDATE, match: { status: refunded }, within: 8s }
+        - { source: pg_main, table: ledger_entries, op: INSERT, match: { kind: refund, amount_cents: 900 }, within: 8s }
+        - { source: pg_main, table: notifications, op: INSERT, match: { channel: email }, within: 8s }
+        - { source: pg_main, table: delivery_attempts, op: INSERT, match: { channel: email }, within: 8s }
+      nats:
+        - { subject: payments.refunded, match: { payment_id: "{{ payment_id }}", amount_cents: 900 }, within: 8s }
+
+  - { name: notification_health, call: GET /health, service: notification-svc, expect: { status: 200 } }
+  - name: create_notification
+    call: POST /notifications
+    service: notification-svc
+    body: { order_id: "{{ order_id }}", event_id: "{{ event_id }}", channel: sms }
+    extract: { notification_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_main, table: notifications, op: INSERT, match: { channel: sms } }
+        - { source: pg_main, table: delivery_attempts, op: INSERT, match: { channel: sms } }
+      nats:
+        - { subject: notifications.requested, match: { channel: sms }, within: 5s }
+  - { name: list_notifications, call: GET /notifications, service: notification-svc, expect: { status: 200 } }
+  - name: patch_notification
+    call: PATCH /notifications/{{ notification_id }}
+    service: notification-svc
+    body: { channel: email }
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: notifications, op: UPDATE, match: { channel: email } }
+  - name: delete_notification
+    call: DELETE /notifications/{{ notification_id }}
+    service: notification-svc
+    expect:
+      status: 200
+      db:
+        - { source: pg_main, table: notifications, op: DELETE, match: { channel: email } }
+        - { source: pg_main, table: delivery_attempts, op: DELETE, match: { channel: sms } }

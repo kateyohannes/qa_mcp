@@ -310,8 +310,9 @@ def test_v1_maps_and_existing_scenarios_still_validate() -> None:
     for path in sorted((ROOT / "examples/scenarios").glob("*.yaml")):
         assert validate_scenario_text(path.read_text())["ok"] is True, path
         scenario = Scenario.model_validate(yaml.safe_load(path.read_text()))
-        if path.name != "order_journey.yaml":
-            assert all(step.journey == "off" for step in scenario.steps)
+        raw = yaml.safe_load(path.read_text())
+        for step, definition in zip(scenario.steps, raw["steps"], strict=True):
+            assert step.journey == definition.get("journey", "off")
     assert Step(name="s", call="GET /").journey == "off"
 
 

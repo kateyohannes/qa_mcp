@@ -1,6 +1,8 @@
 """One long-lived watcher per connection. Scenarios arm and collect; they do not reconnect."""
 
 import asyncio
+import hashlib
+import json
 import logging
 import re
 from typing import Any
@@ -23,6 +25,24 @@ from qa_mcp.watchers.redis import RedisWatcher
 log = logging.getLogger("qa_mcp.watchers")
 
 _SECRET = re.compile(r"\{\{\s*secret:([^}]+)\}\}")
+
+
+def _identity(environment: Environment, name: str, url: str, *extra: str) -> str:
+    connection = environment.connections[name]
+    data = json.dumps(
+        [
+            environment.project,
+            environment.name,
+            environment.base_urls,
+            connection.kind,
+            connection.options,
+            url,
+            *extra,
+        ],
+        sort_keys=True,
+        default=str,
+    )
+    return f"{name}@{hashlib.sha256(data.encode()).hexdigest()[:24]}"
 
 
 class Hub:
@@ -56,15 +76,22 @@ class Hub:
         resolver: SecretResolver,
         database: str | None = None,
     ) -> PostgresWatcher:
-        key = source_name(name, database)
+        source = source_name(name, database)
+        connection = _connection(environment, name)
+        url = reveal(connection.url, environment, resolver)
+        if database:
+            url = with_database(url, database)
+        key = _identity(environment, name, url, source)
         watcher = self.postgres.get(key)
         if watcher is None:
-            connection = _connection(environment, name)
-            url = reveal(connection.url, environment, resolver)
-            if database:
-                url = with_database(url, database)
-            watcher = PostgresWatcher(key, url, install_triggers=not connection.read_only)
+            watcher = PostgresWatcher(source, url, install_triggers=not connection.read_only)
+            if slot := connection.options.get("slot"):
+                watcher.slot = str(slot)
             self.postgres[key] = watcher
+        if connection.read_only:
+            await watcher.disarm()
+        else:
+            await watcher.allow_triggers()
         return watcher
 
     async def open_mongo(
@@ -76,13 +103,13 @@ class Hub:
     async def _open_mongo(
         self, name: str, environment: Environment, resolver: SecretResolver
     ) -> MongoWatcher:
-        watcher = self.mongo.get(name)
+        url = reveal(_connection(environment, name).url, environment, resolver)
+        key = _identity(environment, name, url)
+        watcher = self.mongo.get(key)
         if watcher is None:
-            connection = _connection(environment, name)
-            url = reveal(connection.url, environment, resolver)
             database = urlsplit(url).path.strip("/") or "audit"
             watcher = MongoWatcher(name, url, database)
-            self.mongo[name] = watcher
+            self.mongo[key] = watcher
         return watcher
 
     async def open_kafka(self, environment: Environment, resolver: SecretResolver) -> KafkaWatcher:
@@ -91,12 +118,13 @@ class Hub:
 
     async def _open_kafka(self, environment: Environment, resolver: SecretResolver) -> KafkaWatcher:
         name, connection = _one(environment, "kafka")
-        watcher = self.kafka.get(name)
+        url = reveal(connection.url, environment, resolver)
+        key = _identity(environment, name, url)
+        watcher = self.kafka.get(key)
         if watcher is None:
-            url = reveal(connection.url, environment, resolver)
             brokers = url.removeprefix("kafka://")
             watcher = KafkaWatcher(name, brokers)
-            self.kafka[name] = watcher
+            self.kafka[key] = watcher
         return watcher
 
     async def open_redis(
@@ -114,32 +142,36 @@ class Hub:
             connection = _connection(environment, name)
             if connection.kind != "redis":
                 raise KeyError(f"connection {name!r} is {connection.kind}, not redis")
-        watcher = self.redis.get(name)
+        url = reveal(connection.url, environment, resolver)
+        key = _identity(environment, name, url)
+        watcher = self.redis.get(key)
         if watcher is None:
-            watcher = RedisWatcher(name, reveal(connection.url, environment, resolver))
-            self.redis[name] = watcher
+            watcher = RedisWatcher(name, url)
+            self.redis[key] = watcher
         return watcher
 
     async def open_mysql(
         self, name: str, environment: Environment, resolver: SecretResolver
     ) -> MysqlBinlogWatcher:
         async with self._open:
-            watcher = self.mysql.get(name)
+            url = reveal(_connection(environment, name).url, environment, resolver)
+            key = _identity(environment, name, url)
+            watcher = self.mysql.get(key)
             if watcher is None:
-                connection = _connection(environment, name)
-                watcher = MysqlBinlogWatcher(name, reveal(connection.url, environment, resolver))
-                self.mysql[name] = watcher
+                watcher = MysqlBinlogWatcher(name, url)
+                self.mysql[key] = watcher
             return watcher
 
     async def open_oracle(
         self, name: str, environment: Environment, resolver: SecretResolver
     ) -> OracleWatcher:
         async with self._open:
-            watcher = self.oracle.get(name)
+            url = reveal(_connection(environment, name).url, environment, resolver)
+            key = _identity(environment, name, url)
+            watcher = self.oracle.get(key)
             if watcher is None:
-                connection = _connection(environment, name)
-                watcher = OracleWatcher(name, reveal(connection.url, environment, resolver))
-                self.oracle[name] = watcher
+                watcher = OracleWatcher(name, url)
+                self.oracle[key] = watcher
             return watcher
 
     async def open_rabbit(
@@ -147,17 +179,14 @@ class Hub:
     ) -> RabbitWatcher:
         async with self._open:
             name, connection = _one(environment, "rabbit")
-            watcher = self.rabbit.get(name)
+            url = reveal(connection.url, environment, resolver)
+            management = connection.options.get("management_url")
+            api = reveal(management, environment, resolver) if isinstance(management, str) else None
+            key = _identity(environment, name, url, api or "")
+            watcher = self.rabbit.get(key)
             if watcher is None:
-                management = connection.options.get("management_url")
-                watcher = RabbitWatcher(
-                    name,
-                    reveal(connection.url, environment, resolver),
-                    reveal(management, environment, resolver)
-                    if isinstance(management, str)
-                    else None,
-                )
-                self.rabbit[name] = watcher
+                watcher = RabbitWatcher(name, url, api)
+                self.rabbit[key] = watcher
             return watcher
 
     async def open_rabbit_tap(
@@ -165,40 +194,46 @@ class Hub:
     ) -> RabbitTapWatcher:
         async with self._open:
             name, connection = _one(environment, "rabbit")
-            watcher = self.rabbit_tap.get(name)
+            url = reveal(connection.url, environment, resolver)
+            key = _identity(environment, name, url)
+            watcher = self.rabbit_tap.get(key)
             if watcher is None:
-                watcher = RabbitTapWatcher(name, reveal(connection.url, environment, resolver))
-                self.rabbit_tap[name] = watcher
+                watcher = RabbitTapWatcher(name, url)
+                self.rabbit_tap[key] = watcher
             return watcher
 
     async def open_cdc(
         self, name: str, environment: Environment, resolver: SecretResolver
     ) -> CdcWatcher:
         async with self._open:
-            watcher = self.cdc.get(name)
+            connection = _connection(environment, name)
+            url = reveal(connection.url, environment, resolver)
+            key = _identity(environment, name, url)
+            watcher = self.cdc.get(key)
             if watcher is None:
-                connection = _connection(environment, name)
                 options = connection.options
                 prefix = str(options.get("topic_prefix") or "cdc")
                 column = options.get("trace_column")
                 watcher = CdcWatcher(
                     name,
-                    reveal(connection.url, environment, resolver),
+                    url,
                     prefix=prefix,
                     trace_column=str(column) if isinstance(column, str) else None,
                     default_schema=str(options.get("default_schema") or "public"),
                     table_case=str(options.get("table_case") or "as_is"),
                 )
-                self.cdc[name] = watcher
+                self.cdc[key] = watcher
             return watcher
 
     async def open_nats(self, environment: Environment, resolver: SecretResolver) -> NatsWatcher:
         async with self._open:
             name, connection = _one(environment, "nats")
-            watcher = self.nats.get(name)
+            url = reveal(connection.url, environment, resolver)
+            key = _identity(environment, name, url)
+            watcher = self.nats.get(key)
             if watcher is None:
-                watcher = NatsWatcher(name, reveal(connection.url, environment, resolver))
-                self.nats[name] = watcher
+                watcher = NatsWatcher(name, url)
+                self.nats[key] = watcher
             return watcher
 
     def cursors(self) -> list[Cursor]:

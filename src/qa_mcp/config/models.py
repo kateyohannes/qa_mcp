@@ -83,6 +83,9 @@ def _default_correlation() -> CorrelationConfig:
 
 class Environment(Strict):
     name: str
+    project: str = ""
+    strict_evidence: bool = False
+    spec_sources: dict[str, str] = Field(default_factory=dict)
     base_urls: dict[str, str]
     connections: dict[str, Connection]
     secrets: dict[str, str] = Field(default_factory=dict)
@@ -126,7 +129,8 @@ class DbExpect(Strict):
     table: str
     op: Literal["INSERT", "UPDATE", "DELETE"]
     match: dict[str, object] = Field(default_factory=dict)
-    count: int | None = None
+    count: int | None = Field(default=None, ge=0)
+    delta: dict[str, int | float] = Field(default_factory=dict)
     # How long to wait for this row. Default: 2s, or 10s for a cdc (Debezium) source.
     within: str | None = None
 
@@ -219,13 +223,14 @@ class ProbeExpect(Strict):
     """
 
     name: str
+    stage: Literal["business", "final"] = "final"
     connection: str
     http: HttpProbe | None = None
     sql: str | None = None
     params: dict[str, object] = Field(default_factory=dict)
     expect: dict[str, object] = Field(default_factory=dict)
     status: int | None = None
-    rows: int | None = None
+    rows: int | None = Field(default=None, ge=0, le=100)
     within: str = "10s"
 
     @model_validator(mode="after")
@@ -244,6 +249,9 @@ class LogExpect(Strict):
 
 
 class Expect(Strict):
+    required_stages: list[Literal["api", "database", "publish", "consume", "business", "final"]] = (
+        Field(default_factory=list)
+    )
     status: int | list[int] | None = None
     schema_: bool = Field(default=False, alias="schema")
     json_: dict[str, object] = Field(default_factory=dict, alias="json")
@@ -288,6 +296,7 @@ def _empty_expect() -> Expect:
 
 class Step(Strict):
     name: str
+    observe_only: bool = False
     call: str
     service: str | None = None
     headers: dict[str, str] = Field(default_factory=dict)

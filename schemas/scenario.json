@@ -115,6 +115,7 @@
         "count": {
           "anyOf": [
             {
+              "minimum": 0,
               "type": "integer"
             },
             {
@@ -123,6 +124,20 @@
           ],
           "default": null,
           "title": "Count"
+        },
+        "delta": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "title": "Delta",
+          "type": "object"
         },
         "within": {
           "anyOf": [
@@ -148,6 +163,21 @@
     "Expect": {
       "additionalProperties": false,
       "properties": {
+        "required_stages": {
+          "items": {
+            "enum": [
+              "api",
+              "database",
+              "publish",
+              "consume",
+              "business",
+              "final"
+            ],
+            "type": "string"
+          },
+          "title": "Required Stages",
+          "type": "array"
+        },
         "status": {
           "anyOf": [
             {
@@ -434,6 +464,15 @@
           "title": "Name",
           "type": "string"
         },
+        "stage": {
+          "default": "final",
+          "enum": [
+            "business",
+            "final"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
         "connection": {
           "title": "Connection",
           "type": "string"
@@ -486,6 +525,8 @@
         "rows": {
           "anyOf": [
             {
+              "maximum": 100,
+              "minimum": 0,
               "type": "integer"
             },
             {
@@ -691,6 +732,11 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "observe_only": {
+          "default": false,
+          "title": "Observe Only",
+          "type": "boolean"
         },
         "call": {
           "title": "Call",

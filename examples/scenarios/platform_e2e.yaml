@@ -1,0 +1,306 @@
+# Every Edunex service: gateway, identity, organization, people, academics,
+# assessment, billing, messaging, audit. Writes are checked in Postgres.
+# This platform does not publish broker events; those stages are not asserted here.
+scenario: platform_e2e
+tags: [edunex, e2e]
+continue_on_failure: true
+steps:
+  - name: gateway_ready
+    call: GET /health/ready
+    service: edunex
+    expect: { status: 200 }
+
+  - name: branches_without_session
+    call: GET /api/v1/branches
+    service: edunex
+    expect: { status: 401 }
+
+  - name: bad_login
+    call: POST /api/v1/session
+    service: edunex
+    body: { login: almaz, password: not-the-password }
+    expect:
+      status: 401
+      db:
+        - { source: pg_platform, table: identity.sessions, op: INSERT, count: 0 }
+      probe:
+        - { name: no_active_session, connection: pg_platform, sql: "SELECT id FROM identity.sessions WHERE revoked_at IS NULL AND expires_at > now()", rows: 0, within: 1s }
+
+  - name: sign_in
+    call: POST /api/v1/session
+    service: edunex
+    body: { login: almaz, password: mrgj-nkfh-742j }
+    expect:
+      status: 200
+      db:
+        - { source: pg_platform, table: identity.sessions, op: INSERT, match: { user_id: "22222222-2222-4222-8222-222222222222" } }
+      probe:
+        - { name: valid_session, connection: pg_platform, sql: "SELECT u.login FROM identity.sessions s JOIN identity.users u ON s.user_id=u.id WHERE s.revoked_at IS NULL AND s.expires_at>now()", rows: 1, expect: { login: almaz } }
+
+  - name: short_password
+    call: PUT /api/v1/me/password
+    service: edunex
+    body: { current: mrgj-nkfh-742j, new: short }
+    expect:
+      status: 422
+      db:
+        - { source: pg_platform, table: identity.users, op: UPDATE, count: 0 }
+
+  - name: who_am_i
+    call: GET /api/v1/me
+    service: edunex
+    expect: { status: 200 }
+
+  - name: school
+    call: GET /api/v1/school
+    service: edunex
+    expect: { status: 200 }
+
+  - name: invalid_branch
+    call: POST /api/v1/branches
+    service: edunex
+    body:
+      branches:
+        - { code: X, name: Too Short, type: CAMPUS }
+    expect:
+      status: 422
+      probe:
+        - { name: no_invalid_branch, connection: pg_platform, sql: "SELECT id FROM organization.branches WHERE code='X'", rows: 0, within: 1s }
+
+  - name: add_branch
+    call: POST /api/v1/branches
+    service: edunex
+    body:
+      branches:
+        - { code: "QA{{ run_key }}", name: QA Campus, type: CAMPUS }
+    extract: { branch_id: "$.branches[0].id" }
+    expect:
+      status: 200
+      db:
+        - { source: pg_platform, table: organization.branches, op: INSERT, match: { id: "{{ branch_id }}", name: QA Campus, type: CAMPUS, status: active } }
+        - { source: pg_platform, table: audit.entries, op: INSERT, match: { action: branch.create, entity: branch, entity_id: "{{ branch_id }}" } }
+      probe: &branch
+        - { name: one_branch, connection: pg_platform, sql: "SELECT id::text FROM organization.branches WHERE code=%(code)s", params: { code: "QA{{ run_key }}" }, rows: 1, expect: { id: "{{ branch_id }}" } }
+
+  - name: add_branch_again
+    call: POST /api/v1/branches
+    service: edunex
+    body:
+      branches:
+        - { code: "QA{{ run_key }}", name: QA Campus, type: CAMPUS }
+    expect:
+      status: 409
+      db:
+        - { source: pg_platform, table: organization.branches, op: INSERT, count: 0 }
+      probe: *branch
+
+  - name: create_student
+    call: POST /api/v1/students
+    service: edunex
+    body: { first_name: Hana, last_name: Tesfaye }
+    extract: { student_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: people.students, op: INSERT, match: { id: "{{ student_id }}", first_name: Hana, last_name: Tesfaye, status: active } }
+        - { source: pg_platform, table: audit.entries, op: INSERT, match: { action: student.create, entity: student, entity_id: "{{ student_id }}" } }
+      probe:
+        - { name: active_student, connection: pg_platform, sql: "SELECT status FROM people.students WHERE id=%(id)s", params: { id: "{{ student_id }}" }, rows: 1, expect: { status: active } }
+
+  - name: duplicate_student
+    call: POST /api/v1/students
+    service: edunex
+    body: { first_name: Hana, last_name: Tesfaye }
+    extract: { second_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: people.students, op: INSERT, match: { id: "{{ second_id }}", first_name: Hana, last_name: Tesfaye } }
+      probe:
+        - { name: distinct_students, connection: pg_platform, sql: "SELECT id FROM people.students WHERE id IN (%(a)s,%(b)s)", params: { a: "{{ student_id }}", b: "{{ second_id }}" }, rows: 2 }
+
+  - name: invalid_student
+    call: POST /api/v1/students
+    service: edunex
+    body: { first_name: "", last_name: Tesfaye }
+    expect:
+      status: 422
+      db:
+        - { source: pg_platform, table: people.students, op: INSERT, count: 0 }
+
+  - name: create_teacher
+    call: POST /api/v1/teachers
+    service: edunex
+    body: { name: Sara Mengistu }
+    extract: { teacher_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: people.teachers, op: INSERT, match: { id: "{{ teacher_id }}", name: Sara Mengistu, status: active } }
+      probe:
+        - { name: active_teacher, connection: pg_platform, sql: "SELECT status FROM people.teachers WHERE id=%(id)s", params: { id: "{{ teacher_id }}" }, rows: 1, expect: { status: active } }
+
+  - name: create_year
+    call: POST /api/v1/academic-years
+    service: edunex
+    body: { name: "2026-{{ run_key }}" }
+    extract: { year_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: academics.years, op: INSERT, match: { id: "{{ year_id }}", status: planned } }
+      probe:
+        - { name: planned_year, connection: pg_platform, sql: "SELECT status FROM academics.years WHERE id=%(id)s", params: { id: "{{ year_id }}" }, rows: 1, expect: { status: planned } }
+
+  - name: activate_year
+    call: POST /api/v1/academic-years/{{ year_id }}/activate
+    service: edunex
+    expect:
+      status: 200
+      db:
+        - { source: pg_platform, table: academics.years, op: UPDATE, match: { id: "{{ year_id }}", status: active } }
+      probe:
+        - { name: active_year, connection: pg_platform, sql: "SELECT status FROM academics.years WHERE id=%(id)s", params: { id: "{{ year_id }}" }, rows: 1, expect: { status: active } }
+
+  - name: create_grade
+    call: POST /api/v1/grades
+    service: edunex
+    body: { name: "Grade {{ run_key }}", sequence: 9 }
+    extract: { grade_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: academics.grades, op: INSERT, match: { id: "{{ grade_id }}", sequence: 9 } }
+      probe:
+        - { name: grade_sequence, connection: pg_platform, sql: "SELECT sequence FROM academics.grades WHERE id=%(id)s", params: { id: "{{ grade_id }}" }, rows: 1, expect: { sequence: 9 } }
+
+  - name: create_subject
+    call: POST /api/v1/subjects
+    service: edunex
+    body: { name: "Biology {{ run_key }}" }
+    extract: { subject_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: academics.subjects, op: INSERT, match: { id: "{{ subject_id }}" } }
+      probe:
+        - { name: subject_name, connection: pg_platform, sql: "SELECT name FROM academics.subjects WHERE id=%(id)s", params: { id: "{{ subject_id }}" }, rows: 1, expect: { name: "Biology {{ run_key }}" } }
+
+  - name: create_class
+    call: POST /api/v1/classes
+    service: edunex
+    body:
+      year_id: "{{ year_id }}"
+      grade_id: "{{ grade_id }}"
+      branch_id: "{{ branch_id }}"
+      name: "QA{{ run_key }}-A"
+    extract: { class_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: academics.classes, op: INSERT, match: { id: "{{ class_id }}" } }
+      probe:
+        - { name: class_links, connection: pg_platform, sql: "SELECT id FROM academics.classes WHERE id=%(id)s AND branch_id=%(branch)s AND grade_id=%(grade)s AND year_id=%(year)s", params: { id: "{{ class_id }}", branch: "{{ branch_id }}", grade: "{{ grade_id }}", year: "{{ year_id }}" }, rows: 1 }
+
+  - name: record_attendance
+    call: POST /api/v1/attendance
+    service: edunex
+    body:
+      student_id: "{{ student_id }}"
+      class_id: "{{ class_id }}"
+      day: "2026-12-18"
+      status: present
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: assessment.attendance, op: INSERT, match: { student_id: "{{ student_id }}", status: present } }
+      probe:
+        - { name: attendance, connection: pg_platform, sql: "SELECT status FROM assessment.attendance WHERE student_id=%(student)s AND class_id=%(class)s AND day='2026-12-18'", params: { student: "{{ student_id }}", class: "{{ class_id }}" }, rows: 1, expect: { status: present } }
+
+  - name: read_attendance
+    call: GET /api/v1/students/{{ student_id }}/attendance
+    service: edunex
+    expect: { status: 200 }
+
+  - name: create_fee
+    call: POST /api/v1/fees
+    service: edunex
+    body: { year_id: "{{ year_id }}", name: Tuition QA, amount_cents: 5000 }
+    extract: { fee_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: billing.fees, op: INSERT, match: { id: "{{ fee_id }}", name: Tuition QA, amount_cents: 5000 } }
+      probe:
+        - { name: tuition, connection: pg_platform, sql: "SELECT amount_cents FROM billing.fees WHERE id=%(id)s AND year_id=%(year)s", params: { id: "{{ fee_id }}", year: "{{ year_id }}" }, rows: 1, expect: { amount_cents: 5000 } }
+
+  - name: create_invoice
+    call: POST /api/v1/invoices
+    service: edunex
+    body: { student_id: "{{ student_id }}", fee_id: "{{ fee_id }}" }
+    extract: { invoice_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: billing.invoices, op: INSERT, match: { student_id: "{{ student_id }}", amount_cents: 5000, status: open } }
+      probe:
+        - { name: open_invoice, connection: pg_platform, sql: "SELECT status FROM billing.invoices WHERE id=%(id)s AND student_id=%(student)s AND fee_id=%(fee)s", params: { id: "{{ invoice_id }}", student: "{{ student_id }}", fee: "{{ fee_id }}" }, rows: 1, expect: { status: open } }
+
+  - name: take_payment
+    call: POST /api/v1/payments
+    service: edunex
+    body: { invoice_id: "{{ invoice_id }}", amount_cents: 5000, method: cash }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: billing.payments, op: INSERT, match: { invoice_id: "{{ invoice_id }}", amount_cents: 5000, method: cash } }
+        - { source: pg_platform, table: billing.invoices, op: UPDATE, match: { id: "{{ invoice_id }}", status: paid } }
+      probe: &paid
+        - name: exactly_one_payment
+          connection: pg_platform
+          sql: "SELECT i.status, p.amount_cents, p.method FROM billing.invoices i JOIN billing.payments p ON i.id=p.invoice_id WHERE i.id=%(id)s"
+          params: { id: "{{ invoice_id }}" }
+          rows: 1
+          expect: { status: paid, amount_cents: 5000, method: cash }
+
+  - name: pay_again
+    call: POST /api/v1/payments
+    service: edunex
+    body: { invoice_id: "{{ invoice_id }}", amount_cents: 5000, method: cash }
+    expect:
+      status: 409
+      db:
+        - { source: pg_platform, table: billing.payments, op: INSERT, count: 0 }
+      probe: *paid
+
+  - name: send_message
+    call: POST /api/v1/messages
+    service: edunex
+    body: { audience: guardians, body: "QA notice" }
+    extract: { message_id: $.id }
+    expect:
+      status: 201
+      db:
+        - { source: pg_platform, table: messaging.messages, op: INSERT, match: { id: "{{ message_id }}", audience: guardians, body: "QA notice" } }
+      probe:
+        - { name: guardian_notice, connection: pg_platform, sql: "SELECT audience,body FROM messaging.messages WHERE id=%(id)s", params: { id: "{{ message_id }}" }, rows: 1, expect: { audience: guardians, body: QA notice } }
+
+  - name: audit_log
+    call: GET /api/v1/audit-entries
+    service: edunex
+    expect: { status: 200 }
+
+  - name: sign_out
+    call: DELETE /api/v1/session
+    service: edunex
+    expect:
+      status: 204
+      db:
+        - { source: pg_platform, table: identity.sessions, op: UPDATE, match: { user_id: "22222222-2222-4222-8222-222222222222" } }
+      probe:
+        - { name: no_active_session, connection: pg_platform, sql: "SELECT id FROM identity.sessions WHERE revoked_at IS NULL AND expires_at > now()", rows: 0, within: 1s }
+
+  - name: branches_after_sign_out
+    call: GET /api/v1/branches
+    service: edunex
+    expect: { status: 401 }

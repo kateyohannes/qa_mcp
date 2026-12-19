@@ -103,13 +103,20 @@ def _handle(raw: bytes, headers: list[tuple[str, bytes]] | None, producer: Kafka
         _publish(producer, "order.dlq", raw)
         log.info("sent order %s to order.dlq", order_id)
         return
+    # Kafka redelivers when the offset is not committed. The row is committed before
+    # the offset, so a second delivery must not insert another payment.
     with _connect_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO payments (order_id, status, trace_id) VALUES (%s, 'paid', %s)",
-                (order_id, trace_id),
+                "INSERT INTO payments (order_id, status, trace_id) "
+                "SELECT %s, 'paid', %s "
+                "WHERE NOT EXISTS (SELECT 1 FROM payments WHERE order_id = %s)",
+                (order_id, trace_id, order_id),
             )
+            inserted = cur.rowcount == 1
         conn.commit()
+    if not inserted:
+        log.info("order %s already paid; continuing side effects", order_id)
     _mysql_insert(order_id)
     _rabbit_ack(order_id)
     _publish(
@@ -159,10 +166,23 @@ def _mysql_insert(order_id: int) -> None:
             "CREATE TABLE IF NOT EXISTS payments ("
             "id INT PRIMARY KEY AUTO_INCREMENT, order_id INT, status VARCHAR(16))"
         )
-        cursor.execute(
-            "INSERT INTO payments (order_id, status) VALUES (%s, 'paid')",
-            (order_id,),
-        )
+        cursor.execute("SELECT 1 FROM payments WHERE order_id = %s", (order_id,))
+        if cursor.fetchone() is None:
+            cursor.execute(
+                "INSERT INTO payments (order_id, status) VALUES (%s, 'paid')",
+                (order_id,),
+            )
+
+
+def _rabbit_reset() -> None:
+    global _rabbit
+    connection = _rabbit
+    _rabbit = None
+    if connection is not None:
+        try:
+            connection.close()
+        except Exception:
+            log.info("rabbit connection already closed")
 
 
 def _rabbit_channel() -> Any:
@@ -177,19 +197,30 @@ def _rabbit_channel() -> Any:
 def _rabbit_ack(order_id: int) -> None:
     if not os.environ.get("RABBIT_URL"):
         return
-    channel = _rabbit_channel()
-    channel.queue_declare(queue="payments")
-    channel.basic_publish(
-        exchange="",
-        routing_key="payments",
-        body=json.dumps({"order_id": order_id}).encode(),
-    )
-    if _flag("BUG_NO_RABBIT_ACK"):
-        log.error("BUG_NO_RABBIT_ACK set; payments message left unacked")
-        return
-    delivered = channel.basic_get("payments", auto_ack=False)
-    if delivered[0] is not None:
-        channel.basic_ack(delivered[0].delivery_tag)
+    import pika
+
+    last: Exception | None = None
+    for _ in range(2):
+        try:
+            channel = _rabbit_channel()
+            channel.queue_declare(queue="payments")
+            channel.basic_publish(
+                exchange="",
+                routing_key="payments",
+                body=json.dumps({"order_id": order_id}).encode(),
+            )
+            if _flag("BUG_NO_RABBIT_ACK"):
+                log.error("BUG_NO_RABBIT_ACK set; payments message left unacked")
+                return
+            delivered = channel.basic_get("payments", auto_ack=False)
+            if delivered[0] is not None:
+                channel.basic_ack(delivered[0].delivery_tag)
+            return
+        except (pika.exceptions.AMQPError, OSError) as exc:
+            last = exc
+            log.info("rabbit ack failed, reconnecting: %s", exc)
+            _rabbit_reset()
+    raise RuntimeError(f"rabbit ack failed for order {order_id}") from last
 
 
 def _loop() -> None:

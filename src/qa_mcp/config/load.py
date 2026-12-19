@@ -13,15 +13,17 @@ from qa_mcp.paths import config_roots, project_root, sandbox_roots
 def load_environment(name: str) -> Environment:
     """Load environments/<name>.yaml. A path is accepted only inside a test sandbox."""
     if SERVICE.fullmatch(name) and "/" not in name and "\\" not in name:
-        directories = [project_root() / "environments"]
+        directories = [base / "environments" for base in config_roots()]
+        directories.append(project_root() / "environments")
         if os.environ.get("QA_MCP_ALLOW_EXAMPLES", "1") == "1":
             directories.append(project_root() / "examples" / "environments")
-        directories.extend(base / "environments" for base in config_roots())
         for directory in directories:
             path = (directory / f"{name}.yaml").resolve()
             if path.is_file() and path.is_relative_to(directory.resolve()):
                 loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-                return Environment.model_validate(loaded)
+                environment = Environment.model_validate(loaded)
+                environment.project = environment.project or str(path.parent.parent)
+                return environment
         raise FileNotFoundError(name)
     candidate = Path(name)
     if candidate.is_absolute():
@@ -29,7 +31,9 @@ def load_environment(name: str) -> Environment:
         for root in sandbox_roots():
             if resolved.is_file() and resolved.is_relative_to(root):
                 loaded = yaml.safe_load(resolved.read_text(encoding="utf-8"))
-                return Environment.model_validate(loaded)
+                environment = Environment.model_validate(loaded)
+                environment.project = environment.project or str(resolved.parent)
+                return environment
     raise ValueError("environment name is not allowed")
 
 
@@ -52,9 +56,9 @@ def service_map_path(name: str | None = None) -> Path:
     from qa_mcp.paths import resolve_allowed
 
     if not name:
-        for base in config_roots():
+        for base in [*config_roots(), project_root()]:
             for candidate in (base / "service-map.yaml", base / "maps" / "service-map.yaml"):
-                if candidate.is_file():
+                if candidate.is_file() and candidate.resolve().is_relative_to(base.resolve()):
                     return candidate.resolve()
     return resolve_allowed(
         name or EXAMPLE_MAP,

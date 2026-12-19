@@ -1,0 +1,80 @@
+name: ticket-commerce
+x-app: &app
+  image: ${COMMERCE_IMAGE:-qa-ticket-commerce:local}
+  restart: on-failure
+  depends_on:
+    postgres: {condition: service_healthy}
+    bus: {condition: service_started}
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready',timeout=3)"]
+    interval: 3s
+    timeout: 5s
+    retries: 25
+services:
+  postgres:
+    image: ${COMMERCE_PG_IMAGE:-qa-ticket-db:local}
+    build: ../postgres
+    entrypoint: ["bash", "-ec", "install -m 0644 /bootstrap.sh /docker-entrypoint-initdb.d/commerce.sh; exec docker-entrypoint.sh \"$$@\"", "bootstrap"]
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN:?required}
+      OBSERVER: ${OBSERVER:?required}
+      PW_identity: ${PW_identity:?required}
+      PW_orders: ${PW_orders:?required}
+      PW_inventory: ${PW_inventory:?required}
+      PW_wallet: ${PW_wallet:?required}
+      PW_ledger: ${PW_ledger:?required}
+      PW_tickets: ${PW_tickets:?required}
+      PW_mailbox: ${PW_mailbox:?required}
+      PW_loyalty: ${PW_loyalty:?required}
+      PW_sales: ${PW_sales:?required}
+      PW_audit: ${PW_audit:?required}
+    command: ["postgres", "-c", "wal_level=logical", "-c", "output_plugin_libraries=wal2json,pgoutput", "-c", "max_slot_wal_keep_size=256MB"]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./init.sh:/bootstrap.sh:ro
+    ports: ["127.0.0.1::5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 40
+  bus:
+    image: nats:2.10-alpine
+    command: ["-js", "-sd", "/data"]
+    volumes: ["messages:/data"]
+    ports: ["127.0.0.1::4222"]
+  identity:
+    <<: *app
+    environment: {ROLE: identity, PGPASSWORD: "${PW_identity}", CUSTOMER_KEY: "${CUSTOMER_KEY:?required}"}
+    ports: ["127.0.0.1::8000"]
+  orders:
+    <<: *app
+    build: .
+    environment: {ROLE: orders, PGPASSWORD: "${PW_orders}"}
+    ports: ["127.0.0.1::8000"]
+  inventory:
+    <<: *app
+    environment: {ROLE: inventory, PGPASSWORD: "${PW_inventory}"}
+  wallet:
+    <<: *app
+    environment: {ROLE: wallet, PGPASSWORD: "${PW_wallet}"}
+  ledger:
+    <<: *app
+    environment: {ROLE: ledger, PGPASSWORD: "${PW_ledger}"}
+  tickets:
+    <<: *app
+    environment: {ROLE: tickets, PGPASSWORD: "${PW_tickets}"}
+  mailbox:
+    <<: *app
+    environment: {ROLE: mailbox, PGPASSWORD: "${PW_mailbox}"}
+  loyalty:
+    <<: *app
+    environment: {ROLE: loyalty, PGPASSWORD: "${PW_loyalty}"}
+  sales:
+    <<: *app
+    environment: {ROLE: sales, PGPASSWORD: "${PW_sales}"}
+  audit:
+    <<: *app
+    environment: {ROLE: audit, PGPASSWORD: "${PW_audit}"}
+volumes:
+  data:
+  messages:

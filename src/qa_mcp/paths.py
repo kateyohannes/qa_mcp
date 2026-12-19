@@ -1,5 +1,6 @@
 """Locate project files from a name or a path."""
 
+import hashlib
 import os
 import re
 from collections.abc import Iterable
@@ -9,6 +10,39 @@ from urllib.parse import urlsplit
 import yaml
 
 from qa_mcp.ids import SERVICE, validate_group_id, validate_run_id, validate_service
+
+
+def initialize_workspace() -> None:
+    """Pin stdio and its child workers to the launching project before opening storage."""
+    workspace = os.environ.get("QA_MCP_WORKSPACE", "").strip()
+    if os.environ.get("QA_MCP_HOME") or os.environ.get("QA_MCP_CONFIG_ROOTS"):
+        return
+    if not workspace:
+        cwd = Path.cwd().resolve()
+        if cwd == Path(__file__).resolve().parents[2] or cwd in (Path.home(), Path(cwd.anchor)):
+            return
+        workspace = str(cwd)
+    root = Path(workspace).expanduser()
+    if not root.is_absolute() or not root.is_dir():
+        raise ValueError("QA_MCP_WORKSPACE must be an existing absolute project directory")
+    root = root.resolve()
+    if root in (Path.home().resolve(), Path(root.anchor)):
+        raise ValueError("QA_MCP_WORKSPACE is too broad")
+    home = root / ".qa-mcp"
+    for folder in ("", "config", "environments", "scenarios", "suites", "load", "maps", "reports"):
+        directory = home / folder
+        if directory.is_symlink():
+            raise ValueError(f"workspace directory cannot be a symlink: {directory}")
+        directory.mkdir(mode=0o700, exist_ok=True)
+    ignore = home / ".gitignore"
+    try:
+        with ignore.open("x", encoding="utf-8") as stream:
+            stream.write("/reports/\n.env\n.env.*\n*.db*\n")
+    except FileExistsError:
+        pass
+    os.environ["QA_MCP_HOME"] = str(home)
+    os.environ.setdefault("QA_MCP_ALLOW_EXAMPLES", "0")
+    os.environ.setdefault("QA_MCP_QUEUE", "memory")
 
 
 def project_root() -> Path:
@@ -25,7 +59,16 @@ def project_root() -> Path:
             raise ValueError(f"QA_MCP_HOME {configured!r} is too broad")
         home.mkdir(parents=True, exist_ok=True)
         return home
+    # CLI invocations in an initialized project must use the same store as stdio.
+    local = Path.cwd() / ".qa-mcp"
     checkout = Path(__file__).resolve().parents[2]
+    if (
+        local.parent != checkout
+        and not os.environ.get("QA_MCP_CONFIG_ROOTS")
+        and local.is_dir()
+        and not local.is_symlink()
+    ):
+        return local
     if (checkout / "pyproject.toml").is_file() and (checkout / "src" / "qa_mcp").is_dir():
         return checkout
     home = Path.home() / ".qa-mcp"
@@ -45,6 +88,9 @@ def reports_root() -> Path:
     """Report files live here. QA_MCP_REPORTS overrides the project reports directory."""
     configured = os.environ.get("QA_MCP_REPORTS", "").strip()
     root = Path(configured) if configured else project_root() / "reports"
+    if not configured and (projects := config_roots()):
+        namespace = os.pathsep.join(map(str, projects))
+        root = root / "projects" / hashlib.sha256(namespace.encode()).hexdigest()[:24]
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -120,6 +166,8 @@ def _config_roots(*relatives: str) -> list[Path]:
         if not allow_examples and "examples" in Path(parent).parts:
             continue
         roots.append(project_root() / parent)
+    bundled = roots
+    roots = []
     for base in config_roots():
         for relative in relatives:
             parent = relative.split("{name}")[0].rstrip("/")
@@ -131,7 +179,7 @@ def _config_roots(*relatives: str) -> list[Path]:
                 continue
             else:
                 roots.append(base / parent)
-    return roots + sandbox_roots()
+    return roots + bundled + sandbox_roots()
 
 
 def resolve_allowed(name: str, *relatives: str) -> Path:
@@ -144,7 +192,7 @@ def resolve_allowed(name: str, *relatives: str) -> Path:
                 return candidate
         raise FileNotFoundError(name)
     given = Path(name)
-    bases = [project_root(), *config_roots()]
+    bases = [*config_roots(), project_root()]
     candidates = [given] if given.is_absolute() else [base / given for base in bases]
     for candidate in candidates:
         resolved = candidate.resolve()

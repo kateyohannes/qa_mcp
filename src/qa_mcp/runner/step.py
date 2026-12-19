@@ -60,7 +60,7 @@ async def execute_step(
             request_kwargs["content"] = str(body)
         response = await client.request(method, url, **request_kwargs)
         status = response.status_code
-        excerpt = response.text[:2048]
+        excerpt = str(REDACTOR.scrub(response.text))[:2048]
         payload: object | None
         try:
             payload = response.json()
@@ -70,13 +70,17 @@ async def execute_step(
             capture["request"] = body
             capture["response"] = payload
         _assert_response(step, method, path, status, payload, spec, failures, started)
-        if payload is not None:
+        if step.extract:
             _extract(step, payload, context, failures)
     except UndefinedError as exc:
         failures.append(Failure(kind="error", detail=str(exc)))
     except Exception as exc:
         failures.append(Failure(kind="error", detail=str(exc)))
     elapsed_ms = (time.perf_counter() - started) * 1000
+    if step.observe_only:
+        failures.append(Failure(kind="unverified", detail="observation only; no passing verdict"))
+    for failure in failures:
+        failure.detail = REDACTOR.scrub(failure.detail)
     result = StepResult(
         name=step.name,
         ok=not failures,
@@ -113,6 +117,8 @@ def _assert_response(
     started: float,
 ) -> None:
     expected = step.expect
+    if expected.status is None and not step.observe_only and not 200 <= status < 300:
+        failures.append(Failure(kind="status", detail=f"status {status} outside default 2xx"))
     if expected.status is not None:
         allowed = expected.status if isinstance(expected.status, list) else [expected.status]
         if status not in allowed:
@@ -136,7 +142,9 @@ def _assert_response(
             failures.append(Failure(kind="json", detail=f"{expression} did not match"))
             continue
         if matches[0].value != expected_value:
-            failures.append(Failure(kind="json", detail=f"{expression} was {matches[0].value!r}"))
+            failures.append(
+                Failure(kind="json", detail=f"{expression} did not equal expected value")
+            )
     if expected.max_ms is not None:
         elapsed_ms = (time.perf_counter() - started) * 1000
         if elapsed_ms > expected.max_ms:

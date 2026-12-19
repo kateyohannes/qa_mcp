@@ -193,7 +193,13 @@ async def finish(
                 for group in evaluator.groups("kafka"):
                     offsets[group] = await committed_offsets(prepared.armed, group)
             now = time.monotonic()
-            if evaluator.step(events, offsets, now) or now > deadline:
+            done = evaluator.step(events, offsets, now)
+            observing = evaluator.observing(events, offsets, now)
+            if now > deadline and observing:
+                result.failures.append(
+                    Failure(kind="unverified", detail="journey observation window cut short")
+                )
+            if (done and not observing) or now > deadline:
                 break
             await asyncio.sleep(0.2)
         if not evaluator.done():
@@ -208,7 +214,7 @@ async def finish(
     planned = {hop.id: hop for hop in prepared.plan.hops}
     unverifiable: dict[str, str] = {}
     for hop in hops:
-        if hop.status not in {"timeout", "still_running"} or not found:
+        if hop.status not in {"passed", "timeout", "still_running", "not_applicable"} or not found:
             continue
         spec = planned.get(hop.id)
         if spec is None:
@@ -222,12 +228,18 @@ async def finish(
         if problem:
             unverifiable[hop.id] = problem
             hop.detail = f"infra: {problem}" + (f"; {hop.detail}" if hop.detail else "")
-    result.journey = [hop.model_dump() for hop in hops]
+    result.journey = [
+        {**hop.model_dump(), "status": "not_verified"}
+        if hop.id in unverifiable
+        else hop.model_dump()
+        for hop in hops
+    ]
     for hop in hops:
         result.effects.append(
             EffectReport(
                 expectation=f"journey {hop.label}",
-                met=hop.status in {"passed", "not_applicable"},
+                met=hop.id not in unverifiable and hop.status in {"passed", "not_applicable"},
+                unavailable=unverifiable.get(hop.id, ""),
                 matched=hop.matched,
                 near_misses=[f"{hop.status}: {hop.detail}"] if hop.detail else [],
             )

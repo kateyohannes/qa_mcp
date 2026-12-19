@@ -10,7 +10,100 @@ for analysis.
 
 Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
 
+## Install globally
+
+`uv tool install` does not take `--all-extras`. Name the extras on the path. This puts `qa-mcp`, `qa-mcp-cli`, and `qa-worker` on your PATH (`~/.local/bin`). `--editable` follows this checkout, so you do not reinstall after every edit. Drop `--editable` for a frozen wheel; that wheel keeps reports and the SQLite store in `~/.qa-mcp`.
+
+```bash
+uv tool install --editable --force \
+  "$HOME/Development/_personal_project/mcp/qa_mcp[fuzz,mongo,mysql,nats,oracle,rabbitmq,vault]"
+```
+
+Omit extras you do not use, for example `[mongo,vault]`. Kafka, Postgres, Redis, and Docker are always installed.
+
+Cursor does not see a binary until you register it. In `~/.cursor/mcp.json` (every session) or a project's `.cursor/mcp.json` (that project only):
+
+```json
+{
+  "mcpServers": {
+    "qa-mcp": {
+      "command": "qa-mcp",
+      "env": {
+        "QA_MCP_WORKSPACE": "${workspaceFolder}"
+      }
+    }
+  }
+}
+```
+
+The global Cursor registration above creates `.qa-mcp/` inside the active project at startup.
+Place YAML in `environments/`, `scenarios/`, `suites/`, `load/` and `maps/` inside that folder.
+The default map is `.qa-mcp/service-map.yaml`. Reports, audit logs and SQLite stay under
+`.qa-mcp/reports/` and are ignored by Git. Run `health` to confirm `config_dirs` and `reports_dir`.
+Existing files are preserved. Keep credentials in secret references, not YAML. For clients without
+workspace substitution, start `qa-mcp` from the project directory or set an absolute `QA_MCP_WORKSPACE`.
+Workspace mode defaults to the in-process queue. Explicit `QA_MCP_HOME` or `QA_MCP_CONFIG_ROOTS`
+keeps the existing custom configuration instead of initializing a workspace.
+
+Configured roots take precedence over bundled examples. Use one registration per project for isolation:
+the default reports and SQLite store are namespaced by the ordered `QA_MCP_CONFIG_ROOTS` list.
+Multiple roots in one registration share storage; the first matching config wins. Explicit
+`QA_MCP_REPORTS` and external database/queue settings must also be distinct for isolated projects.
+Run from this source checkout without a workspace variable to use the bundled `examples/`.
+
+### Agent workflow
+
+Restart QA-MCP after upgrading. The server sends brief instructions at initialization;
+clients supporting MCP prompts can request `qa_workflow` for the full playbook.
+For Cursor, install the [skill](src/qa_mcp/skills/qa-mcp/SKILL.md) as
+`~/.cursor/skills/qa-mcp/SKILL.md` for all workspaces. In a new chat, try
+`/qa-mcp Verify all services in the local test environment and report missing evidence.`
+Skill selection is agent-driven, not a server-side execution gate.
+
+The workflow covers project readiness, contracts, role-specific scenarios, downstream
+verification and redacted project-local journals. OTP tests require an approved
+test fixture or dedicated test sink, never codes scraped from application logs.
+
+### Evidence and upgrade notes
+
+- For a complete ticket purchase, compensation, consumer outage, duplicate delivery and
+  deliberately corrupted payment, run the [ten-service commerce lab](testbed/commerce/README.md).
+  It uses an isolated Compose project and a restarted QA-MCP stdio server. The original shop
+  fixtures remain available for existing integration tests.
+- Restart long-running servers and workers after updating. `health()` exposes the loaded Python
+  source fingerprint, start time and `restart_required`. Bind local or separately hosted schemas
+  with `spec_sources: {service: /absolute/path/to/openapi.yaml}` in the environment.
+- PostgreSQL observation no longer provisions database objects. Configure `options.slot` for a
+  **dedicated** pre-created `wal2json` slot per active reader, or use external CDC. The replication
+  reader advances that slot; monitor WAL retention. Bare table names mean `public` for PostgreSQL.
+  Legacy `read_only: false` reads existing audit infrastructure only. Previously installed triggers
+  are not removed automatically. Have the database owner review them separately.
+- New disposable Compose volumes provision slots on first initialization. Existing volumes need the
+  matching plugin, logical WAL settings and provisioning by their owner (`testbed/postgres/slots.sql`
+  or `platform/sql/002_evidence.sql`). Do not delete existing volumes to upgrade.
+- HTTP defaults to 2xx. Specify negative statuses explicitly. `observe_only: true` never passes.
+  `count` means exactly that many changes during the observation window; use `delta: {available: -2}`
+  for a signed field change. `{{ run_key }}` is a fresh scenario identifier unless supplied in vars.
+- Set `strict_evidence: true` in the environment for release tests. Require explicit HTTP status,
+  database evidence for successful writes and an independent SQL `probe` for the final state of
+  mutations. For declared event workflows also supply a consumer check and separate SQL probes
+  tagged `stage: business` and `stage: final`. A consumer offset or ack alone is not business proof.
+  Scope probes by extracted business IDs and assert `rows` or `expect`. For individual steps use
+  `expect.required_stages: [api, database, publish, consume, business, final]` as applicable.
+  Missing required evidence is non-passing. Standard mode grades only configured checks.
+- To exercise both observer modes, build `docker build -t qa-mcp-evidence-pg:local testbed/postgres`
+  and run `QA_ISOLATED=1 uv run --all-extras pytest tests/integration/test_evidence_isolated.py`.
+  This creates disposable PostgreSQL and JetStream containers on random loopback ports.
+
 ## Using with Claude Code
+
+```bash
+claude mcp add qa-mcp \
+  -e QA_MCP_CONFIG_ROOTS="$HOME/Development/ecommerce/qa:$HOME/Development/ticketing/qa" \
+  -- qa-mcp
+```
+
+The same registration works with `uv run` when you have not installed the tool:
 
 ```bash
 claude mcp add qa-mcp \

@@ -27,7 +27,7 @@ steps:
       schema: true
       db:
         - { source: pg_main, table: orders, op: INSERT, match: { event_id: "{{ event_id }}" } }
-        - { source: pg_main, table: seats, op: UPDATE, count: 2 }
+        - { source: pg_main, table: seats, op: UPDATE, count: 1, delta: { available: -2 } }
         - { source: mongo_audit, table: logs, op: INSERT }
         - { source: pg_main, table: payments, op: INSERT }
       kafka:

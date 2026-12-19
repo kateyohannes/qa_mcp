@@ -1,0 +1,261 @@
+scenario: edunex_all_get
+tags: [edunex, coverage]
+continue_on_failure: true
+steps:
+  - name: sign_in
+    call: POST /api/v1/session
+    service: edunex
+    body:
+      login: almaz
+      password: "Hillside-QA-2026!"
+    expect:
+      status: 200
+  - name: account-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/account
+    service: edunex
+  - name: account-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/account
+    service: edunex
+  - name: attendance-of-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/attendance
+    service: edunex
+  - name: attendance-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/attendance
+    service: edunex
+  - name: balance-import-template
+    call: GET /api/v1/balance-import/template
+    service: edunex
+  - name: class-history
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/classes
+    service: edunex
+  - name: class-subjects
+    call: GET /api/v1/class-subjects
+    service: edunex
+  - name: class-teachers
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/teachers
+    service: edunex
+  - name: classes-of-teacher
+    call: GET /api/v1/teachers/00000000-0000-0000-0000-000000000001/classes
+    service: edunex
+  - name: closing-state
+    call: GET /api/v1/academic-years/00000000-0000-0000-0000-000000000001/closing?branch_id=01a2896e-59c2-7b15-82ef-5fc302c19a38
+    service: edunex
+  - name: fees-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/fees
+    service: edunex
+  - name: final-grades-of-class
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/final-grades?term_id=01a2897e-385f-7f85-80f1-e6ffc9655086
+    service: edunex
+  - name: grade-corrections
+    call: GET /api/v1/final-grades/00000000-0000-0000-0000-000000000001/corrections
+    service: edunex
+  - name: guardian
+    call: GET /api/v1/guardians/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: health-live
+    call: GET /health/live
+    service: edunex
+  - name: health-ready
+    call: GET /health/ready
+    service: edunex
+  - name: income-of-day
+    call: GET /api/v1/finance/day
+    service: edunex
+  - name: invoice
+    call: GET /api/v1/invoices/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: list-absence-alerts
+    call: GET /api/v1/absence-alerts
+    service: edunex
+  - name: list-assessments
+    call: GET /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/assessments
+    service: edunex
+  - name: list-audit-entries
+    call: GET /api/v1/audit-entries
+    service: edunex
+  - name: list-backups
+    call: GET /api/v1/system/backups
+    service: edunex
+  - name: list-branch-moves
+    call: GET /api/v1/branch-moves
+    service: edunex
+  - name: list-branches
+    call: GET /api/v1/branches
+    service: edunex
+  - name: list-cash-closings
+    call: GET /api/v1/cash-closings
+    service: edunex
+  - name: list-classes
+    call: GET /api/v1/classes?year_id=01a2897e-385f-7a6b-a06f-3c155fc6588f
+    service: edunex
+  - name: list-discounts
+    call: GET /api/v1/discounts
+    service: edunex
+  - name: list-entry-windows
+    call: GET /api/v1/mark-entry-windows
+    service: edunex
+  - name: list-fee-reminders
+    call: GET /api/v1/fee-reminders
+    service: edunex
+  - name: list-fees
+    call: GET /api/v1/fees?year_id=01a2897e-385f-7a6b-a06f-3c155fc6588f
+    service: edunex
+  - name: list-grades
+    call: GET /api/v1/grades
+    service: edunex
+  - name: list-guardians
+    call: GET /api/v1/guardians
+    service: edunex
+  - name: list-guardians-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/guardians
+    service: edunex
+  - name: list-invoices
+    call: GET /api/v1/invoices
+    service: edunex
+  - name: list-messages
+    call: GET /api/v1/messages
+    service: edunex
+  - name: list-online-payments
+    call: GET /api/v1/online-payments
+    service: edunex
+  - name: list-payments
+    call: GET /api/v1/payments
+    service: edunex
+  - name: list-refunds
+    call: GET /api/v1/refunds
+    service: edunex
+  - name: list-roles
+    call: GET /api/v1/roles
+    service: edunex
+  - name: list-rolls
+    call: GET /api/v1/rolls
+    service: edunex
+  - name: list-rules
+    call: GET /api/v1/academic-rules
+    service: edunex
+  - name: list-schemes
+    call: GET /api/v1/grading-schemes
+    service: edunex
+  - name: list-student-discounts
+    call: GET /api/v1/student-discounts
+    service: edunex
+  - name: list-students
+    call: GET /api/v1/students
+    service: edunex
+  - name: list-subjects
+    call: GET /api/v1/subjects
+    service: edunex
+  - name: list-support
+    call: GET /api/v1/support-access
+    service: edunex
+  - name: list-teachers
+    call: GET /api/v1/teachers
+    service: edunex
+  - name: list-transcripts
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/transcripts
+    service: edunex
+  - name: list-users
+    call: GET /api/v1/users
+    service: edunex
+  - name: list-years
+    call: GET /api/v1/academic-years
+    service: edunex
+  - name: mark-history
+    call: GET /api/v1/marks/00000000-0000-0000-0000-000000000001/history
+    service: edunex
+  - name: marks
+    call: GET /api/v1/assessments/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+  - name: marks-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+  - name: marks-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+  - name: me
+    call: GET /api/v1/me
+    service: edunex
+  - name: message-settings
+    call: GET /api/v1/messages/settings
+    service: edunex
+  - name: my-cash
+    call: GET /api/v1/me/cash?branch_id=01a2896e-59c2-7b15-82ef-5fc302c19a38
+    service: edunex
+  - name: my-children
+    call: GET /api/v1/me/children
+    service: edunex
+  - name: my-classes
+    call: GET /api/v1/me/classes
+    service: edunex
+  - name: my-online-payment
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/online-payments/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: online-payment-settings
+    call: GET /api/v1/online-payments/settings
+    service: edunex
+  - name: receipt
+    call: GET /api/v1/payments/00000000-0000-0000-0000-000000000001/receipt
+    service: edunex
+  - name: receipt-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/payments/00000000-0000-0000-0000-000000000001/receipt
+    service: edunex
+  - name: report-card
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/report-cards/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: report-card-layouts
+    call: GET /api/v1/report-card-layouts
+    service: edunex
+  - name: report-card-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/report-cards/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: report-cards-of-class
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/report-cards?term_id=01a2897e-385f-7f85-80f1-e6ffc9655086
+    service: edunex
+  - name: report-cards-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/report-cards
+    service: edunex
+  - name: report-cards-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/report-cards
+    service: edunex
+  - name: roll
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/rolls/2026-12-18
+    service: edunex
+  - name: school
+    call: GET /api/v1/school
+    service: edunex
+  - name: school-details
+    call: GET /api/v1/school/details
+    service: edunex
+  - name: scores
+    call: GET /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/scores
+    service: edunex
+  - name: student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: student-import-template
+    call: GET /api/v1/student-import/template
+    service: edunex
+  - name: system-state
+    call: GET /api/v1/system
+    service: edunex
+  - name: transcript
+    call: GET /api/v1/transcripts/00000000-0000-0000-0000-000000000001/pdf
+    service: edunex
+  - name: unpaid
+    call: GET /api/v1/finance/unpaid
+    service: edunex
+  - name: verify-transcript
+    call: GET /api/v1/verify/NONE
+    service: edunex
+  - name: weights
+    call: GET /api/v1/class-subjects/00000000-0000-0000-0000-000000000001/weights
+    service: edunex
+  - name: year-of-class
+    call: GET /api/v1/classes/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex
+  - name: years-of-my-child
+    call: GET /api/v1/me/children/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex
+  - name: years-of-student
+    call: GET /api/v1/students/00000000-0000-0000-0000-000000000001/yearly-results
+    service: edunex

@@ -59,7 +59,8 @@ def _audit(fn: Tool, args: tuple[Any, ...], kwargs: dict[str, Any], status: str)
     safe = {
         key: value
         for key, value in kwargs.items()
-        if isinstance(value, (str, int, float, bool)) or value is None
+        if key in {"env", "service", "run_id", "scenario_path", "name", "group_id"}
+        and (isinstance(value, (str, int, float, bool)) or value is None)
     }
     record = {
         "ts": datetime.now(UTC).isoformat(),

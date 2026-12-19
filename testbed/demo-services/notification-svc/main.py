@@ -297,14 +297,15 @@ def create_notification(body: NotificationIn, request: Request) -> JSONResponse:
 
 
 @app.patch("/notifications/{notification_id}")
-def update_notification(notification_id: int, body: NotificationPatch) -> JSONResponse:
+def update_notification(notification_id: int, body: NotificationPatch, request: Request) -> JSONResponse:
     if body.channel not in {"email", "sms", "in_app"}:
         return JSONResponse({"detail": "channel must be email, sms, or in_app"}, status_code=422)
     with _connect_db() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE notifications SET channel = %s WHERE id = %s RETURNING id, order_id, event_id, channel",
-                (body.channel, notification_id),
+                "UPDATE notifications SET channel = %s, trace_id = %s WHERE id = %s "
+                "RETURNING id, order_id, event_id, channel",
+                (body.channel, _trace(request), notification_id),
             )
             row = cur.fetchone()
         conn.commit()
@@ -316,10 +317,16 @@ def update_notification(notification_id: int, body: NotificationPatch) -> JSONRe
 
 
 @app.delete("/notifications/{notification_id}")
-def delete_notification(notification_id: int) -> JSONResponse:
+def delete_notification(notification_id: int, request: Request) -> JSONResponse:
+    trace = _trace(request)
     with _connect_db() as conn:
         with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE delivery_attempts SET trace_id = %s WHERE notification_id = %s",
+                (trace, notification_id),
+            )
             cur.execute("DELETE FROM delivery_attempts WHERE notification_id = %s", (notification_id,))
+            cur.execute("UPDATE notifications SET trace_id = %s WHERE id = %s", (trace, notification_id))
             cur.execute("DELETE FROM notifications WHERE id = %s RETURNING id", (notification_id,))
             row = cur.fetchone()
         conn.commit()
