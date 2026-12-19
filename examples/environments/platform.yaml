@@ -1,0 +1,12 @@
+# The Edunex platform started from platform/docker-compose.yml.
+name: platform
+base_urls:
+  edunex: http://127.0.0.1:8081
+connections:
+  pg_platform:
+    kind: postgres
+    url: postgresql://edunex:edunex-dev-only@127.0.0.1:54321/edunex
+    options: {slot: qa_mcp_platform}
+is_production: false
+allow_chaos: false
+allow_load: false

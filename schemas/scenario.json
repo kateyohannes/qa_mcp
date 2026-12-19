@@ -1,0 +1,926 @@
+{
+  "$defs": {
+    "CaptureCode": {
+      "additionalProperties": false,
+      "description": "Read a one-time code (OTP, magic-link token) that this step causes to be sent, from a\n**test** mail or SMS catcher with an HTTP API (Mailpit, MailHog, an SMS sink) behind an\n`http` connection. The first `regex` group found in the response that wasn't there before\nthe step becomes `{{ var }}` for later steps. Refused on production environments: this\nreads a test sink, never a real inbox.",
+      "properties": {
+        "connection": {
+          "title": "Connection",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "regex": {
+          "default": "\\b(\\d{4,8})\\b",
+          "title": "Regex",
+          "type": "string"
+        },
+        "var": {
+          "default": "code",
+          "title": "Var",
+          "type": "string"
+        },
+        "within": {
+          "default": "30s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection",
+        "path"
+      ],
+      "title": "CaptureCode",
+      "type": "object"
+    },
+    "ChaosHook": {
+      "additionalProperties": false,
+      "properties": {
+        "at_step": {
+          "title": "At Step",
+          "type": "string"
+        },
+        "container": {
+          "title": "Container",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "stop",
+            "pause",
+            "restart",
+            "network_delay"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "duration": {
+          "default": "5s",
+          "title": "Duration",
+          "type": "string"
+        },
+        "approved_by": {
+          "default": "",
+          "title": "Approved By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_step",
+        "container",
+        "action"
+      ],
+      "title": "ChaosHook",
+      "type": "object"
+    },
+    "DbExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "INSERT",
+            "UPDATE",
+            "DELETE"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "delta": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "title": "Delta",
+          "type": "object"
+        },
+        "within": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Within"
+        }
+      },
+      "required": [
+        "source",
+        "table",
+        "op"
+      ],
+      "title": "DbExpect",
+      "type": "object"
+    },
+    "Expect": {
+      "additionalProperties": false,
+      "properties": {
+        "required_stages": {
+          "items": {
+            "enum": [
+              "api",
+              "database",
+              "publish",
+              "consume",
+              "business",
+              "final"
+            ],
+            "type": "string"
+          },
+          "title": "Required Stages",
+          "type": "array"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "schema": {
+          "default": false,
+          "title": "Schema",
+          "type": "boolean"
+        },
+        "json": {
+          "additionalProperties": true,
+          "title": "Json",
+          "type": "object"
+        },
+        "max_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Ms"
+        },
+        "db": {
+          "items": {
+            "$ref": "#/$defs/DbExpect"
+          },
+          "title": "Db",
+          "type": "array"
+        },
+        "kafka": {
+          "items": {
+            "$ref": "#/$defs/KafkaExpect"
+          },
+          "title": "Kafka",
+          "type": "array"
+        },
+        "redis": {
+          "items": {
+            "$ref": "#/$defs/RedisExpect"
+          },
+          "title": "Redis",
+          "type": "array"
+        },
+        "rabbit": {
+          "items": {
+            "$ref": "#/$defs/RabbitExpect"
+          },
+          "title": "Rabbit",
+          "type": "array"
+        },
+        "nats": {
+          "items": {
+            "$ref": "#/$defs/NatsExpect"
+          },
+          "title": "Nats",
+          "type": "array"
+        },
+        "logs": {
+          "items": {
+            "$ref": "#/$defs/LogExpect"
+          },
+          "title": "Logs",
+          "type": "array"
+        },
+        "probe": {
+          "items": {
+            "$ref": "#/$defs/ProbeExpect"
+          },
+          "title": "Probe",
+          "type": "array"
+        }
+      },
+      "title": "Expect",
+      "type": "object"
+    },
+    "HttpProbe": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "default": "GET",
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "HttpProbe",
+      "type": "object"
+    },
+    "KafkaExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        },
+        "consumed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumed By"
+        },
+        "within": {
+          "default": "5s",
+          "title": "Within",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "schema": {
+          "default": false,
+          "title": "Schema",
+          "type": "boolean"
+        },
+        "dlq": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dlq"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "KafkaExpect",
+      "type": "object"
+    },
+    "LogExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "container": {
+          "title": "Container",
+          "type": "string"
+        },
+        "no_match": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "No Match"
+        },
+        "match": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Match"
+        }
+      },
+      "required": [
+        "container"
+      ],
+      "title": "LogExpect",
+      "type": "object"
+    },
+    "NatsExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
+        },
+        "consumed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Consumed By"
+        },
+        "within": {
+          "default": "5s",
+          "title": "Within",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "dlq": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Dlq",
+          "type": "array"
+        }
+      },
+      "required": [
+        "subject"
+      ],
+      "title": "NatsExpect",
+      "type": "object"
+    },
+    "ProbeExpect": {
+      "additionalProperties": false,
+      "description": "Poll a store that has no watcher until it shows the expected state.\n\n`http`: request against an `http` connection (Elasticsearch, ClickHouse HTTP, S3/MinIO,\nany REST API); `expect` maps JSONPath \u2192 value, `status` checks the status code.\n`sql`: a read-only SELECT on a postgres/mysql/oracle connection with named `params`\n(rendered from scenario vars; placeholders `%(name)s` for postgres/mysql, `:name` for\noracle); `expect` maps column \u2192 value on the first row, `rows` checks the row count.\nTemplates go in params, never in the SQL text. Headers for `http` connections come from\n`options.headers` (secret refs allowed: `{{secret:alias}}`).",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "stage": {
+          "default": "final",
+          "enum": [
+            "business",
+            "final"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "connection": {
+          "title": "Connection",
+          "type": "string"
+        },
+        "http": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpProbe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sql": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sql"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "expect": {
+          "additionalProperties": true,
+          "title": "Expect",
+          "type": "object"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rows"
+        },
+        "within": {
+          "default": "10s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "connection"
+      ],
+      "title": "ProbeExpect",
+      "type": "object"
+    },
+    "RabbitExpect": {
+      "additionalProperties": false,
+      "description": "`ack`: the queue's ack counter rose (queue-level, not message-specific).\n`publish`: a message with this routing key reached `exchange` (read through a tap queue,\nso the body, headers and correlation id can be matched).",
+      "properties": {
+        "queue": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queue"
+        },
+        "op": {
+          "default": "ack",
+          "enum": [
+            "ack",
+            "publish"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "exchange": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exchange"
+        },
+        "routing_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Routing Key"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "within": {
+          "default": "12s",
+          "title": "Within",
+          "type": "string"
+        },
+        "dlq": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Dlq",
+          "type": "array"
+        }
+      },
+      "title": "RabbitExpect",
+      "type": "object"
+    },
+    "ReceiveSpec": {
+      "additionalProperties": false,
+      "description": "What a WebSocket / SSE / TCP step must receive: at least `count` messages matching\n`match` (JSONPath \u2192 value) within `within`. TCP messages are split on `delimiter`.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "within": {
+          "default": "5s",
+          "title": "Within",
+          "type": "string"
+        },
+        "match": {
+          "additionalProperties": true,
+          "title": "Match",
+          "type": "object"
+        },
+        "delimiter": {
+          "default": "\n",
+          "title": "Delimiter",
+          "type": "string"
+        }
+      },
+      "title": "ReceiveSpec",
+      "type": "object"
+    },
+    "RedisExpect": {
+      "additionalProperties": false,
+      "description": "A Redis change. `key` may be a glob (`cart:*`). `field` reads a hash field; `value`\nis the expected value afterwards (of the key, or of `field`); `ttl_min`/`ttl_max` bound\nthe remaining TTL in seconds. `connection` picks one of several Redis connections.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "op": {
+          "title": "Op",
+          "type": "string"
+        },
+        "connection": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "value": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "ttl_min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Min"
+        },
+        "ttl_max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ttl Max"
+        }
+      },
+      "required": [
+        "key",
+        "op"
+      ],
+      "title": "RedisExpect",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "observe_only": {
+          "default": false,
+          "title": "Observe Only",
+          "type": "boolean"
+        },
+        "call": {
+          "title": "Call",
+          "type": "string"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "body": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "extract": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Extract",
+          "type": "object"
+        },
+        "expect": {
+          "$ref": "#/$defs/Expect"
+        },
+        "protocol": {
+          "default": "http",
+          "enum": [
+            "http",
+            "ws",
+            "sse",
+            "tcp"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "send": {
+          "items": {},
+          "title": "Send",
+          "type": "array"
+        },
+        "receive": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReceiveSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "capture_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptureCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "journey": {
+          "default": "off",
+          "enum": [
+            "off",
+            "auto"
+          ],
+          "title": "Journey",
+          "type": "string"
+        },
+        "journey_depth": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Journey Depth",
+          "type": "integer"
+        },
+        "journey_map": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Journey Map"
+        },
+        "journey_overrides": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Journey Overrides",
+          "type": "object"
+        },
+        "journey_cap": {
+          "default": "auto",
+          "title": "Journey Cap",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "call"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "scenario": {
+      "title": "Scenario",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "vars": {
+      "additionalProperties": true,
+      "title": "Vars",
+      "type": "object"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "title": "Steps",
+      "type": "array"
+    },
+    "teardown": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "title": "Teardown",
+      "type": "array"
+    },
+    "continue_on_failure": {
+      "default": false,
+      "title": "Continue On Failure",
+      "type": "boolean"
+    },
+    "chaos": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChaosHook"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "scenario",
+    "steps"
+  ],
+  "title": "Scenario",
+  "type": "object"
+}

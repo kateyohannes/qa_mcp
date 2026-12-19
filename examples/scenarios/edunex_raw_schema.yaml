@@ -1,0 +1,102 @@
+scenario: edunex_raw_schema
+tags: [edunex, schema]
+continue_on_failure: true
+steps:
+  - name: sign_in
+    call: POST /api/v1/session
+    service: edunex
+    body:
+      login: almaz
+      password: "Hillside-QA-2026!"
+    expect:
+      status: 200
+  - name: year_missing_fields
+    call: POST /api/v1/academic-years
+    service: edunex
+    body: {}
+    expect:
+      status: 422
+  - name: add_grades
+    call: POST /api/v1/grades
+    service: edunex
+    body:
+      grades:
+        - { code: G7QA, name: Grade 7 QA, order: 7, stage: Primary }
+    expect:
+      status: 204
+  - name: list_grades
+    call: GET /api/v1/grades
+    service: edunex
+    extract:
+      grade_id: $.grades[0].id
+    expect:
+      status: 200
+  - name: add_year
+    call: POST /api/v1/academic-years
+    service: edunex
+    body:
+      code: QA2019
+      name: QA Year 2019
+      start: "2026-09-01"
+      end: "2027-06-30"
+      term_type: SEMESTER
+      terms:
+        - { name: Semester 1, start: "2026-09-01", end: "2027-01-20", weight: 50 }
+        - { name: Semester 2, start: "2027-02-01", end: "2027-06-30", weight: 50 }
+    extract:
+      year_id: $.id
+    expect:
+      status: 200
+  - name: add_subjects
+    call: POST /api/v1/subjects
+    service: edunex
+    body:
+      subjects:
+        - { code: MATHQA, name: Mathematics QA, grade_ids: ["{{ grade_id }}"] }
+    expect:
+      status: 204
+  - name: add_classes
+    call: POST /api/v1/classes
+    service: edunex
+    body:
+      year_id: "{{ year_id }}"
+      grade_ids: ["{{ grade_id }}"]
+      sections: ["A"]
+      capacity: 40
+    expect:
+      status: 200
+  - name: add_scheme
+    call: POST /api/v1/grading-schemes
+    service: edunex
+    body:
+      name: QA Letters
+      bands:
+        - { letter: A, from: 90, passing: true }
+        - { letter: B, from: 80, passing: true }
+        - { letter: C, from: 70, passing: true }
+        - { letter: D, from: 60, passing: true }
+        - { letter: F, from: 0, passing: false }
+    extract:
+      scheme_id: $.id
+    expect:
+      status: 200
+  - name: list_years
+    call: GET /api/v1/academic-years
+    service: edunex
+    expect:
+      status: 200
+  - name: list_subjects
+    call: GET /api/v1/subjects
+    service: edunex
+    expect:
+      status: 200
+  - name: list_classes
+    call: GET /api/v1/classes?year_id={{ year_id }}
+    service: edunex
+    expect:
+      status: 200
+  - name: list_schemes
+    call: GET /api/v1/grading-schemes
+    service: edunex
+    expect:
+      status: 200

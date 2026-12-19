@@ -1,0 +1,96 @@
+[project]
+name = "qa-mcp"
+version = "0.3.0"
+description = "MCP server that runs deterministic QA across a multi-service system."
+readme = "README.md"
+authors = [
+    { name = "Yohannes Teshome", email = "kateyohannes@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "aiodocker>=0.27.0",
+    "aiokafka>=0.15.0",
+    "aiosqlite>=0.22.1",
+    "asyncpg>=0.32.0",
+    "fastjsonschema>=2.22.3",
+    "httpx>=0.29.0",
+    "jinja2>=3.1.6",
+    "jsonpatch>=1.49",
+    "jsonpath-ng>=1.18.0",
+    "jsonref>=1.1.0",
+    "jsonschema>=4.26.0",
+    "junit-xml>=1.9",
+    "mcp[cli]",
+    "openapi-spec-validator>=0.9.0",
+    "pathspec>=1.1.1",
+    "prance>=26.7.19.0",
+    "prometheus-client>=0.27.0",
+    "psycopg2-binary>=2.9.13",
+    "psycopg[binary]>=3.3.10",
+    "pydantic",
+    "python-dotenv>=1.2.4",
+    "pyyaml",
+    "redis>=5",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "structlog",
+    "typer>=0.29.4",
+    "uvloop>=0.24.0",
+    "websockets>=13",
+]
+
+[project.optional-dependencies]
+# Backends you don't use need not be installed (qa_mcp/optional.py gives the install hint).
+fuzz = ["schemathesis>=4.36.3"]
+mongo = ["motor>=3.7.1"]
+mysql = ["mysql-replication>=1.0.17", "pymysql>=1.2.4"]
+nats = ["nats-py>=2.17.0"]
+oracle = ["oracledb>=26.2.0"]
+rabbitmq = ["aio-pika>=9.4"]
+vault = ["hvac>=2.4.0"]
+all = ["qa-mcp[fuzz,mongo,mysql,nats,oracle,rabbitmq,vault]"]
+
+[project.scripts]
+qa-mcp = "qa_mcp.server:main"
+qa-mcp-cli = "qa_mcp.cli:app"
+qa-worker = "qa_mcp.engine.worker:main"
+
+[build-system]
+requires = ["uv_build>=0.13.17,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+    "integration: needs testbed running",
+    "oracle: needs the oracle-cdc compose profile, setup-logminer.sh, and QA_MCP_ORACLE=1",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests", "scripts"]
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.mypy]
+strict = true
+files = ["src", "scripts"]
+python_version = "3.12"
+
+[[tool.mypy.overrides]]
+module = ["hvac", "jsonref", "jsonpatch", "pathspec", "prance", "jsonschema", "jsonschema.*", "junit_xml", "aiodocker", "aiokafka", "aiokafka.*", "motor", "motor.*", "pymongo", "psycopg2", "psycopg2.*", "oracledb", "schemathesis", "schemathesis.*", "nats", "nats.*", "pymysql", "pymysql.*", "pymysqlreplication", "pymysqlreplication.*"]
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.7",
+    "types-pyyaml>=6.0.12.20261217",
+]

@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../../schemas/scenario.json
+scenario: ticket_invalid
+tags: [purchase]
+vars:
+  event_id: 42
+steps:
+  - name: buy
+    call: POST /orders
+    service: order-svc
+    body:
+      event_id: "{{ event_id }}"
+      qty: 0
+    expect:
+      status: 422

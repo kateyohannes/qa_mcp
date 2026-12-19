@@ -1,0 +1,18 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "database.hostname": "postgres",
+  "database.port": "5432",
+  "database.user": "qa",
+  "database.password": "qa-pg-Local-7731",
+  "database.dbname": "shop",
+  "topic.prefix": "cdc",
+  "plugin.name": "pgoutput",
+  "slot.name": "debezium_qa",
+  "publication.name": "debezium_qa",
+  "publication.autocreate.mode": "filtered",
+  "table.include.list": "public.orders,public.payments,public.notifications",
+  "snapshot.mode": "no_data",
+  "tombstones.on.delete": "false",
+  "decimal.handling.mode": "double",
+  "time.precision.mode": "connect"
+}

@@ -1,0 +1,298 @@
+# Local development only. Do not point this file at a real environment.
+services:
+  postgres:
+    build: ./postgres
+    environment:
+      POSTGRES_USER: qa
+      POSTGRES_PASSWORD: qa-pg-Local-7731
+      POSTGRES_DB: shop
+    command:
+      [
+        "postgres",
+        "-c",
+        "wal_level=logical",
+        "-c",
+        "max_replication_slots=10",
+        "-c",
+        "max_slot_wal_keep_size=256MB",
+        "-c",
+        "output_plugin_libraries=wal2json,pgoutput",
+      ]
+    ports: ["5432:5432"]
+    volumes:
+      - ./postgres/slots.sql:/docker-entrypoint-initdb.d/slots.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "qa"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["27017:27017"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "try{rs.status().ok}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok}",
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  redpanda:
+    image: redpandadata/redpanda:v24.3.1
+    command:
+      [
+        "redpanda",
+        "start",
+        "--mode",
+        "dev-container",
+        "--smp",
+        "1",
+        "--kafka-addr",
+        "internal://0.0.0.0:9092,external://0.0.0.0:19092",
+        "--advertise-kafka-addr",
+        "internal://redpanda:9092,external://localhost:19092",
+      ]
+    ports: ["19092:19092"]
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 15s
+
+  nats:
+    # Official image is scratch: no shell, so Compose cannot healthcheck it.
+    image: nats:2.10
+    command: ["-js", "-m", "8222"]
+    ports: ["4222:4222", "8222:8222"]
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: qa-mysql-Local-7731
+      MYSQL_DATABASE: shop
+    command:
+      [
+        "--server-id=1",
+        "--log-bin=binlog",
+        "--binlog-format=ROW",
+        "--binlog-row-image=FULL",
+        "--binlog-row-metadata=FULL",
+      ]
+    ports: ["3306:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pqa-mysql-Local-7731"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    environment:
+      ORACLE_PASSWORD: qa-oracle-Local-7731
+    ports: ["1521:1521"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 40s
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--notify-keyspace-events", "KEA"]
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  vault:
+    image: hashicorp/vault:1.17
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: dev-only-token
+      VAULT_ADDR: http://127.0.0.1:8200
+    cap_add: [IPC_LOCK]
+    ports: ["8200:8200"]
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  jaeger:
+    # all-in-one is distroless, so there is no in-container health command.
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686", "4317:4317", "4318:4318"]
+
+  order-svc:
+    build: ./demo-services/order-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP: redpanda:9092
+      NATS_URL: nats://nats:4222
+      ACCOUNT_URL: http://account-svc:8000
+      CATALOG_URL: http://catalog-svc:8000
+      BUG_WRONG_SCHEMA: ${BUG_WRONG_SCHEMA:-0}
+      BUG_NO_REDIS_DECR: ${BUG_NO_REDIS_DECR:-0}
+      BUG_ERROR_LOG: ${BUG_ERROR_LOG:-0}
+      BUG_SLOW_MS: ${BUG_SLOW_MS:-0}
+      BUG_500_ON_NEGATIVE_QTY: ${BUG_500_ON_NEGATIVE_QTY:-0}
+      BUG_IDOR: ${BUG_IDOR:-0}
+    ports: ["8001:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: qa
+      RABBITMQ_DEFAULT_PASS: qa-rabbit-Local-7731
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  payment-svc:
+    build: ./demo-services/payment-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      KAFKA_BOOTSTRAP: redpanda:9092
+      MYSQL_URL: mysql://root:qa-mysql-Local-7731@mysql:3306/shop
+      RABBIT_URL: amqp://qa:qa-rabbit-Local-7731@rabbitmq:5672/
+      NATS_URL: nats://nats:4222
+      NOTIFICATION_URL: http://notification-svc:8000
+      BUG_PAYMENT_NO_CONSUME: ${BUG_PAYMENT_NO_CONSUME:-0}
+      BUG_DLQ: ${BUG_DLQ:-0}
+      BUG_NO_MYSQL_INSERT: ${BUG_NO_MYSQL_INSERT:-0}
+      BUG_NO_RABBIT_ACK: ${BUG_NO_RABBIT_ACK:-0}
+    ports: ["8002:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  notification-svc:
+    build: ./demo-services/notification-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      KAFKA_BOOTSTRAP: redpanda:9092
+      NATS_URL: nats://nats:4222
+      BUG_NOTIF_NO_CONSUME: ${BUG_NOTIF_NO_CONSUME:-0}
+      BUG_NOTIF_WRONG_DATA: ${BUG_NOTIF_WRONG_DATA:-0}
+      BUG_NOTIF_NO_PUBLISH: ${BUG_NOTIF_NO_PUBLISH:-0}
+      BUG_NOTIF_SLOW_MS: ${BUG_NOTIF_SLOW_MS:-0}
+    ports: ["8003:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  account-svc:
+    build: ./demo-services/account-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+    ports: ["8004:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  catalog-svc:
+    build: ./demo-services/catalog-svc
+    environment:
+      DATABASE_URL: postgresql://qa:qa-pg-Local-7731@postgres:5432/shop
+      NATS_URL: nats://nats:4222
+    ports: ["8005:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  connect-oracle:
+    build: ./debezium
+    profiles: ["oracle-cdc"]
+    ports: ["8084:8083"]
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: qa-debezium-oracle
+      CONFIG_STORAGE_TOPIC: debezium_oracle_configs
+      OFFSET_STORAGE_TOPIC: debezium_oracle_offsets
+      STATUS_STORAGE_TOPIC: debezium_oracle_statuses
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      oracle:
+        condition: service_healthy
+
+  connect:
+    image: quay.io/debezium/connect:3.0.0.Final
+    profiles: ["cdc"]
+    ports: ["8083:8083"]
+    environment:
+      BOOTSTRAP_SERVERS: redpanda:9092
+      GROUP_ID: qa-debezium
+      CONFIG_STORAGE_TOPIC: debezium_configs
+      OFFSET_STORAGE_TOPIC: debezium_offsets
+      STATUS_STORAGE_TOPIC: debezium_statuses
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy

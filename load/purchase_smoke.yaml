@@ -1,0 +1,14 @@
+load_test: purchase_smoke
+scenario: examples/scenarios/ticket_purchase.yaml
+env: perf
+profile:
+  executor: constant-vus
+  vus: 2
+  duration: 8s
+thresholds:
+  http_req_failed: ["rate<0.05"]
+data:
+  event_ids:
+    range: [1000, 1019]
+sanity: 1
+tolerance: 0.15

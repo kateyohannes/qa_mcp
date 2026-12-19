@@ -1,0 +1,442 @@
+{
+  "$defs": {
+    "ConsumeSpec": {
+      "additionalProperties": false,
+      "description": "What a service does when it consumes a topic.\n\n`group` is the Kafka consumer group, the NATS JetStream durable, or the RabbitMQ queue.\n`dlq` lists dead-letter destinations (Kafka topics, NATS subjects, or RabbitMQ\n\"exchange/routing_key\"); default: `<topic>.dlq` on Kafka, none elsewhere.",
+      "properties": {
+        "group": {
+          "title": "Group",
+          "type": "string"
+        },
+        "dlq": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dlq"
+        },
+        "within": {
+          "default": "15s",
+          "title": "Within",
+          "type": "string"
+        },
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/WriteSpec"
+          },
+          "title": "Writes",
+          "type": "array"
+        },
+        "publishes": {
+          "items": {
+            "$ref": "#/$defs/PublishSpec"
+          },
+          "title": "Publishes",
+          "type": "array"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
+        "when": {
+          "additionalProperties": true,
+          "title": "When",
+          "type": "object"
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "title": "ConsumeSpec",
+      "type": "object"
+    },
+    "LibraryEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repo"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        }
+      },
+      "title": "LibraryEntry",
+      "type": "object"
+    },
+    "PublishSpec": {
+      "additionalProperties": false,
+      "description": "A message this route or consumer must publish.\n\n`topic` is the Kafka topic, the NATS subject, or the RabbitMQ routing key (with `exchange`).",
+      "properties": {
+        "broker": {
+          "default": "kafka",
+          "enum": [
+            "kafka",
+            "nats",
+            "rabbit"
+          ],
+          "title": "Broker",
+          "type": "string"
+        },
+        "topic": {
+          "title": "Topic",
+          "type": "string"
+        },
+        "exchange": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exchange"
+        },
+        "stream": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stream"
+        },
+        "key": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Key",
+          "type": "object"
+        },
+        "check": {
+          "additionalProperties": true,
+          "title": "Check",
+          "type": "object"
+        },
+        "within": {
+          "default": "10s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "title": "PublishSpec",
+      "type": "object"
+    },
+    "RepoRef": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "local_path": {
+          "title": "Local Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "local_path"
+      ],
+      "title": "RepoRef",
+      "type": "object"
+    },
+    "RouteSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/WriteSpec"
+          },
+          "title": "Writes",
+          "type": "array"
+        },
+        "publishes": {
+          "items": {
+            "$ref": "#/$defs/PublishSpec"
+          },
+          "title": "Publishes",
+          "type": "array"
+        }
+      },
+      "title": "RouteSpec",
+      "type": "object"
+    },
+    "ServiceEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repo"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Paths",
+          "type": "array"
+        },
+        "last_analyzed_sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Analyzed Sha"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "openapi": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Openapi"
+        },
+        "asyncapi": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Asyncapi"
+        },
+        "container": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Container"
+        },
+        "db": {
+          "additionalProperties": true,
+          "title": "Db",
+          "type": "object"
+        },
+        "publishes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Publishes",
+          "type": "array"
+        },
+        "consumes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Consumes",
+          "type": "array"
+        },
+        "cache": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cache",
+          "type": "array"
+        },
+        "secrets": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Secrets",
+          "type": "object"
+        },
+        "routes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RouteSpec"
+          },
+          "title": "Routes",
+          "type": "object"
+        },
+        "on_consume": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ConsumeSpec"
+          },
+          "title": "On Consume",
+          "type": "object"
+        }
+      },
+      "title": "ServiceEntry",
+      "type": "object"
+    },
+    "WriteSpec": {
+      "additionalProperties": false,
+      "description": "A row this route or consumer must write. `key` finds the row; `check` verifies it.\n\nExpressions: `$.request.*`, `$.response.*`, `$.event.*` (the consumed message),\n`{{ var }}` (scenario context), or a literal.",
+      "properties": {
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Database"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        },
+        "op": {
+          "default": "INSERT",
+          "enum": [
+            "INSERT",
+            "UPDATE",
+            "DELETE"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "key": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Key",
+          "type": "object"
+        },
+        "check": {
+          "additionalProperties": true,
+          "title": "Check",
+          "type": "object"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "within": {
+          "default": "10s",
+          "title": "Within",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "table"
+      ],
+      "title": "WriteSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "repos": {
+      "additionalProperties": {
+        "$ref": "#/$defs/RepoRef"
+      },
+      "title": "Repos",
+      "type": "object"
+    },
+    "services": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ServiceEntry"
+      },
+      "title": "Services",
+      "type": "object"
+    },
+    "libraries": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LibraryEntry"
+      },
+      "title": "Libraries",
+      "type": "object"
+    },
+    "external_topics": {
+      "items": {
+        "type": "string"
+      },
+      "title": "External Topics",
+      "type": "array"
+    },
+    "flows": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Flows",
+      "type": "array"
+    }
+  },
+  "required": [
+    "services"
+  ],
+  "title": "ServiceMap",
+  "type": "object"
+}

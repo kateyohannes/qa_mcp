@@ -1,0 +1,17 @@
+{
+  "connector.class": "io.debezium.connector.oracle.OracleConnector",
+  "database.hostname": "oracle",
+  "database.port": "1521",
+  "database.user": "c##dbzuser",
+  "database.password": "qa-dbz-Local-7731",
+  "database.dbname": "FREE",
+  "database.pdb.name": "FREEPDB1",
+  "topic.prefix": "cdc",
+  "table.include.list": "QA_APP.NOTES",
+  "log.mining.strategy": "online_catalog",
+  "snapshot.mode": "no_data",
+  "schema.history.internal.kafka.bootstrap.servers": "redpanda:9092",
+  "schema.history.internal.kafka.topic": "cdc.schema-history.oracle",
+  "tombstones.on.delete": "false",
+  "decimal.handling.mode": "double"
+}

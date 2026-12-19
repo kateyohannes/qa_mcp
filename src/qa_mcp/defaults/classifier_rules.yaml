@@ -1,0 +1,9 @@
+- { match: "**/{openapi,swagger}.{yaml,yml,json}", action: auto_openapi }
+- { match: "**/asyncapi.{yaml,yml}", action: auto_asyncapi }
+- { match: "**/{db/migration,migrations,liquibase}/**", action: auto_migration }
+- { match: "**/{docker-compose*.yml,k8s/**,helm/**}", action: auto_infra }
+- { match: "**/.env.example", action: auto_env_names }
+- { match: "**/{test,tests,__tests__}/**", action: skip }
+- { match: "**/*.{md,css,scss,lock}", action: skip }
+- { match: "**/*.{java,kt,py,go,ts,js}", grep: wiring_patterns, action: ai_review }
+- { match: "**/*.{java,kt,py,go,ts,js}", action: skip }

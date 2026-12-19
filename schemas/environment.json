@@ -1,0 +1,376 @@
+{
+  "$defs": {
+    "Connection": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "postgres",
+            "mongo",
+            "oracle",
+            "oracle_poll",
+            "mysql",
+            "kafka",
+            "nats",
+            "redis",
+            "rabbit",
+            "docker",
+            "vault",
+            "cdc",
+            "http"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "read_only": {
+          "default": true,
+          "title": "Read Only",
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": true,
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "url"
+      ],
+      "title": "Connection",
+      "type": "object"
+    },
+    "CorrelationConfig": {
+      "additionalProperties": false,
+      "description": "How a test request is tied to the rows and messages it causes.\n\nEvery step sends W3C `traceparent`. `request_header` adds another header carrying the same\nid (e.g. `X-Correlation-Id`). Watchers then read the id from these message headers, message\npayload fields, and row columns, in that order, when an event has no trace yet.",
+      "properties": {
+        "request_header": {
+          "default": "traceparent",
+          "title": "Request Header",
+          "type": "string"
+        },
+        "message_headers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Message Headers",
+          "type": "array"
+        },
+        "message_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Message Fields",
+          "type": "array"
+        },
+        "db_columns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Db Columns",
+          "type": "array"
+        }
+      },
+      "title": "CorrelationConfig",
+      "type": "object"
+    },
+    "IdorResource": {
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "title": "Create",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "id_path": {
+          "default": "$.id",
+          "title": "Id Path",
+          "type": "string"
+        },
+        "read": {
+          "title": "Read",
+          "type": "string"
+        },
+        "update": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Update"
+        },
+        "delete": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delete"
+        }
+      },
+      "required": [
+        "create",
+        "read"
+      ],
+      "title": "IdorResource",
+      "type": "object"
+    },
+    "LoginCall": {
+      "additionalProperties": false,
+      "properties": {
+        "call": {
+          "title": "Call",
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": true,
+          "title": "Body",
+          "type": "object"
+        },
+        "extract": {
+          "default": "$.access_token",
+          "title": "Extract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call"
+      ],
+      "title": "LoginCall",
+      "type": "object"
+    },
+    "SecurityConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "users": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SecurityUser"
+          },
+          "title": "Users",
+          "type": "object"
+        },
+        "auth_header": {
+          "default": "Authorization: Bearer {token}",
+          "title": "Auth Header",
+          "type": "string"
+        },
+        "idor_resources": {
+          "items": {
+            "$ref": "#/$defs/IdorResource"
+          },
+          "title": "Idor Resources",
+          "type": "array"
+        },
+        "mass_assignment_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mass Assignment Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "users"
+      ],
+      "title": "SecurityConfig",
+      "type": "object"
+    },
+    "SecurityUser": {
+      "additionalProperties": false,
+      "properties": {
+        "login": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LoginCall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        }
+      },
+      "title": "SecurityUser",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "project": {
+      "default": "",
+      "title": "Project",
+      "type": "string"
+    },
+    "strict_evidence": {
+      "default": false,
+      "title": "Strict Evidence",
+      "type": "boolean"
+    },
+    "spec_sources": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Spec Sources",
+      "type": "object"
+    },
+    "base_urls": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Base Urls",
+      "type": "object"
+    },
+    "connections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Connection"
+      },
+      "title": "Connections",
+      "type": "object"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Secrets",
+      "type": "object"
+    },
+    "allow_load": {
+      "default": false,
+      "title": "Allow Load",
+      "type": "boolean"
+    },
+    "allow_chaos": {
+      "default": false,
+      "title": "Allow Chaos",
+      "type": "boolean"
+    },
+    "allow_production_reads": {
+      "default": false,
+      "title": "Allow Production Reads",
+      "type": "boolean"
+    },
+    "is_production": {
+      "default": false,
+      "title": "Is Production",
+      "type": "boolean"
+    },
+    "strict_drift": {
+      "default": false,
+      "title": "Strict Drift",
+      "type": "boolean"
+    },
+    "strict_correlation": {
+      "default": false,
+      "title": "Strict Correlation",
+      "type": "boolean"
+    },
+    "correlation": {
+      "$ref": "#/$defs/CorrelationConfig"
+    },
+    "concurrency_per_service": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Concurrency Per Service",
+      "type": "object"
+    },
+    "security": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SecurityConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "service_map": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Service Map"
+    },
+    "kafka_dlq": {
+      "default": "{topic}.dlq",
+      "title": "Kafka Dlq",
+      "type": "string"
+    },
+    "git_repo": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Git Repo"
+    },
+    "http_timeout_s": {
+      "default": 30.0,
+      "exclusiveMinimum": 0,
+      "title": "Http Timeout S",
+      "type": "number"
+    },
+    "http_connect_timeout_s": {
+      "default": 5.0,
+      "exclusiveMinimum": 0,
+      "title": "Http Connect Timeout S",
+      "type": "number"
+    },
+    "within_scale": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "maximum": 20,
+      "title": "Within Scale",
+      "type": "number"
+    }
+  },
+  "required": [
+    "name",
+    "base_urls",
+    "connections"
+  ],
+  "title": "Environment",
+  "type": "object"
+}

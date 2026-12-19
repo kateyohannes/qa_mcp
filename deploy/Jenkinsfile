@@ -1,0 +1,19 @@
+pipeline {
+  triggers { cron('H 2 * * *') }
+  stages {
+    stage('Drift') {
+      steps { sh 'uv run qa-mcp-cli drift --env staging' }
+    }
+    stage('Regression') {
+      steps {
+        sh 'uv run qa-mcp-cli run --suite regression --env staging --junit out/junit.xml --html out/report.html'
+      }
+    }
+  }
+  post {
+    always {
+      junit 'out/junit.xml'
+      archiveArtifacts 'out/**'
+    }
+  }
+}

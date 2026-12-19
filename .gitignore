@@ -1,3 +1,9 @@
+# QA-MCP reports and local client settings
+/reports/
+*.db
+.claude/settings.local.json
+.cursor/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

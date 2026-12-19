@@ -1,0 +1,24 @@
+{
+  "metrics": {
+    "http_req_duration{step:buy}": {
+      "avg": 40,
+      "min": 10,
+      "med": 30,
+      "max": 80,
+      "p(90)": 50,
+      "p(95)": 60,
+      "p(99)": 75,
+      "thresholds": { "p(95)<400": false }
+    },
+    "http_reqs{step:buy}": { "count": 20, "rate": 4.5 },
+    "http_req_failed{step:buy}": { "value": 0, "thresholds": { "rate<0.05": false } },
+    "http_req_duration{step:login}": {
+      "med": 5,
+      "p(90)": 8,
+      "p(95)": 9,
+      "p(99)": 12
+    },
+    "http_reqs{step:login}": { "rate": 4.5 },
+    "http_req_failed{step:login}": { "value": 0 }
+  }
+}

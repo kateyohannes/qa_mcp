@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../../schemas/scenario.json
+scenario: ticket_purchase
+tags: [smoke, ticketing]
+vars:
+  event_id: 42
+  qty: 2
+steps:
+  - name: login
+    call: POST /auth/login
+    service: order-svc
+    extract:
+      token: $.access_token
+    expect:
+      status: 200
+  - name: buy
+    call: POST /orders
+    service: order-svc
+    headers:
+      Authorization: "Bearer {{token}}"
+    body:
+      event_id: "{{ event_id }}"
+      qty: "{{ qty }}"
+    extract:
+      order_id: $.id
+    expect:
+      status: 201
+      schema: true
+      db:
+        - { source: pg_main, table: orders, op: INSERT, match: { event_id: "{{ event_id }}" } }
+        - { source: pg_main, table: seats, op: UPDATE, count: 1, delta: { available: -2 } }
+        - { source: mongo_audit, table: logs, op: INSERT }
+        - { source: pg_main, table: payments, op: INSERT }
+      kafka:
+        - { topic: order.created, consumed_by: payment-svc, within: 5s, dlq: [order.dlq] }
+      redis:
+        - { key: "event:{{ event_id }}:available", op: decr }
+      logs:
+        - { container: order-svc, no_match: "ERROR|panic" }
+  - name: get
+    call: GET /orders/{{order_id}}
+    service: order-svc
+    headers:
+      Authorization: "Bearer {{token}}"
+    expect:
+      status: 200
+      schema: true

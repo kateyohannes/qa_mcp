@@ -1,0 +1,55 @@
+scenario: edunex_raw_schema_rest
+tags: [edunex, schema]
+continue_on_failure: true
+steps:
+  - name: sign_in
+    call: POST /api/v1/session
+    service: edunex
+    body:
+      login: almaz
+      password: "Hillside-QA-2026!"
+    expect:
+      status: 200
+  - name: add_grades
+    call: POST /api/v1/grades
+    service: edunex
+    body:
+      grades:
+        - { code: G7QA, name: Grade 7 QA, order: 7 }
+    expect:
+      status: 204
+  - name: list_grades
+    call: GET /api/v1/grades
+    service: edunex
+    extract:
+      grade_id: $.grades[0].id
+    expect:
+      status: 200
+  - name: add_subjects
+    call: POST /api/v1/subjects
+    service: edunex
+    body:
+      subjects:
+        - { code: MATHQA, name: Mathematics QA, grade_ids: ["{{ grade_id }}"] }
+    expect:
+      status: 204
+  - name: add_classes
+    call: POST /api/v1/classes
+    service: edunex
+    body:
+      year_id: "01a2897e-385f-7a6b-a06f-3c155fc6588f"
+      grade_ids: ["{{ grade_id }}"]
+      sections: ["A"]
+      capacity: 40
+    expect:
+      status: 200
+  - name: list_subjects
+    call: GET /api/v1/subjects
+    service: edunex
+    expect:
+      status: 200
+  - name: list_classes
+    call: GET /api/v1/classes?year_id=01a2897e-385f-7a6b-a06f-3c155fc6588f
+    service: edunex
+    expect:
+      status: 200

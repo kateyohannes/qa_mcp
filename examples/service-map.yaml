@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=../schemas/service-map.json
+# schema_version 2: `routes` and `on_consume` drive `journey: auto` (Phase 9).
+schema_version: 2
+services:
+  order-svc:
+    repo: git@example.com/order-svc.git
+    paths: [src/, openapi.yaml, docker-compose.yml]
+    last_analyzed_sha: 4f2a9c1
+    depends_on: [payment-svc]
+    openapi: ./order/openapi.yaml
+    container: order-svc
+    db:
+      source: pg_main
+      tables: [orders, seats]
+    publishes: [order.created]
+    cache: ["event:*"]
+    secrets:
+      db_password: vault:secret/shop/postgres#password
+    routes:
+      "POST /orders":
+        writes:
+          - source: pg_main
+            table: orders
+            op: INSERT
+            key: { id: "$.response.id" }
+            check: { event_id: "$.request.event_id", qty: "$.request.qty", status: created }
+        publishes:
+          - topic: order.created
+            key: { id: "$.response.id" }
+            check: { event_id: "$.request.event_id", qty: "$.request.qty" }
+  payment-svc:
+    container: payment-svc
+    db:
+      source: pg_main
+      tables: [payments]
+    publishes: [payment.completed]
+    consumes: [order.created]
+    on_consume:
+      order.created:
+        group: payment-svc
+        writes:
+          - source: pg_main
+            table: payments
+            op: INSERT
+            key: { order_id: "$.event.id" }
+            check: { status: paid }
+        publishes:
+          - topic: payment.completed
+            key: { order_id: "$.event.id" }
+            check: { status: paid }
+  notification-svc:
+    container: notification-svc
+    db:
+      source: pg_main
+      tables: [notifications]
+    publishes: [notification.sent]
+    consumes: [order.created]
+    on_consume:
+      order.created:
+        group: notification-svc
+        writes:
+          - source: pg_main
+            table: notifications
+            op: INSERT
+            key: { order_id: "$.event.id" }
+            check: { event_id: "$.event.event_id", channel: in_app }
+        publishes:
+          - topic: notification.sent
+            key: { order_id: "$.event.id" }
+            check: { channel: in_app }
+  account-svc:
+    container: account-svc
+    db:
+      source: pg_main
+      tables: [customers, addresses]
+  catalog-svc:
+    container: catalog-svc
+    db:
+      source: pg_main
+      tables: [venues, events, seats, holds]
+    routes:
+      "POST /events":
+        writes:
+          - source: pg_main
+            table: events
+            op: INSERT
+          - source: pg_main
+            table: seats
+            op: INSERT
+        publishes:
+          - broker: nats
+            topic: catalog.event.published
+            key: { event_id: "$.response.id" }
+      "POST /events/{event_id}/holds":
+        writes:
+          - source: pg_main
+            table: holds
+            op: INSERT
+          - source: pg_main
+            table: seats
+            op: UPDATE
+        publishes:
+          - broker: nats
+            topic: catalog.hold.created
+            key: { hold_id: "$.response.id" }
+flows:
+  - "order.created → payment-svc → payment.completed"
+  - "order.created → notification-svc → notification.sent"
+  - "account-svc → catalog-svc → order-svc"
+  - "payment-svc → notification-svc"
+  - "orders.cancelled → notification-svc"
+  - "payments.refunded → notification-svc"

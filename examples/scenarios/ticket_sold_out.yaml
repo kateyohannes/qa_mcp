@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../../schemas/scenario.json
+scenario: ticket_sold_out
+tags: [purchase]
+vars:
+  event_id: 999001
+  qty: 1
+steps:
+  - name: buy
+    call: POST /orders
+    service: order-svc
+    body:
+      event_id: "{{ event_id }}"
+      qty: "{{ qty }}"
+    expect:
+      status: 409

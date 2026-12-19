@@ -1,0 +1,150 @@
+scenario: edunex_all_write
+tags: [edunex, coverage]
+continue_on_failure: true
+steps:
+  - name: sign_in
+    call: POST /api/v1/session
+    service: edunex
+    body:
+      login: almaz
+      password: "Hillside-QA-2026!"
+    expect:
+      status: 200
+  - name: change-assessment
+    call: PUT /api/v1/assessments/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-branch
+    call: PUT /api/v1/branches/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-branch-status
+    call: PUT /api/v1/branches/00000000-0000-0000-0000-000000000001/status
+    service: edunex
+    body: {}
+  - name: change-class
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-grade
+    call: PUT /api/v1/grades/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-guardian
+    call: PUT /api/v1/guardians/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-guardian-link
+    call: PUT /api/v1/guardian-links/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-message-settings
+    call: PUT /api/v1/messages/settings
+    service: edunex
+    body: {}
+  - name: change-online-payment-settings
+    call: PUT /api/v1/online-payments/settings
+    service: edunex
+    body: {}
+  - name: change-password
+    call: PUT /api/v1/me/password
+    service: edunex
+    body: {}
+  - name: change-role
+    call: PUT /api/v1/roles/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-school
+    call: PUT /api/v1/school
+    service: edunex
+    body: {}
+  - name: change-student
+    call: PUT /api/v1/students/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-subject
+    call: PUT /api/v1/subjects/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: change-year
+    call: PUT /api/v1/academic-years/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: decide-promotion
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/promotions/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: delete-role
+    call: DELETE /api/v1/roles/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: end-role
+    call: DELETE /api/v1/role-assignments/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: enter-marks
+    call: PUT /api/v1/assessments/00000000-0000-0000-0000-000000000001/marks
+    service: edunex
+    body: {}
+  - name: remark
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/report-remarks
+    service: edunex
+    body: {}
+  - name: remove-assessment
+    call: DELETE /api/v1/assessments/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-class
+    call: DELETE /api/v1/classes/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-entry-window
+    call: DELETE /api/v1/mark-entry-windows/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-fee
+    call: DELETE /api/v1/fees/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-grade
+    call: DELETE /api/v1/grades/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-guardian
+    call: DELETE /api/v1/guardians/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-student
+    call: DELETE /api/v1/students/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-subject
+    call: DELETE /api/v1/subjects/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: remove-year
+    call: DELETE /api/v1/academic-years/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: rename-scheme
+    call: PUT /api/v1/grading-schemes/00000000-0000-0000-0000-000000000001
+    service: edunex
+    body: {}
+  - name: set-class-teachers
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/teachers
+    service: edunex
+    body: {}
+  - name: set-report-card-layout
+    call: PUT /api/v1/report-card-layouts
+    service: edunex
+    body: {}
+  - name: set-rules
+    call: PUT /api/v1/academic-rules
+    service: edunex
+    body: {}
+  - name: set-sees
+    call: PUT /api/v1/guardian-links/00000000-0000-0000-0000-000000000001/sees
+    service: edunex
+    body: {}
+  - name: sign-out-elsewhere
+    call: DELETE /api/v1/me/other-sessions
+    service: edunex
+  - name: take-roll
+    call: PUT /api/v1/classes/00000000-0000-0000-0000-000000000001/rolls/2026-12-18
+    service: edunex
+    body: {}
+  - name: unlink-guardian
+    call: DELETE /api/v1/guardian-links/00000000-0000-0000-0000-000000000001
+    service: edunex
+  - name: sign-out
+    call: DELETE /api/v1/session
+    service: edunex

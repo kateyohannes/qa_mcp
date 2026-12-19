@@ -1,0 +1,15 @@
+name: edunex
+base_urls:
+  edunex: http://127.0.0.1:8080
+connections:
+  pg_edunex:
+    kind: postgres
+    url: postgresql://edunex:edunex-dev-only@127.0.0.1:54320/edunex?options=-csearch_path%3Didentity,organization,audit,jobs
+    read_only: false
+  docker_local:
+    kind: docker
+    url: unix:///var/run/docker.sock
+    read_only: false
+is_production: false
+allow_chaos: false
+allow_load: false

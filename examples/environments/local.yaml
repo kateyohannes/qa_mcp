@@ -1,0 +1,78 @@
+# yaml-language-server: $schema=../../schemas/environment.json
+name: local
+base_urls:
+  order-svc: http://localhost:8001
+  payment-svc: http://localhost:8002
+  notification-svc: http://localhost:8003
+  account-svc: http://localhost:8004
+  catalog-svc: http://localhost:8005
+secrets:
+  api_user: env:QA_USER
+  api_pass: vault:secret/shop/api#password
+connections:
+  pg_main:
+    kind: postgres
+    url: postgresql://qa:qa-pg-Local-7731@localhost:5432/shop
+    options: {slot: qa_mcp_local}
+  mongo_audit:
+    kind: mongo
+    url: mongodb://localhost:27017/?directConnection=true
+  kafka_main:
+    kind: kafka
+    url: localhost:19092
+  redis_main:
+    kind: redis
+    url: redis://localhost:6379/0
+  mysql_main:
+    kind: mysql
+    url: mysql://root:qa-mysql-Local-7731@127.0.0.1:3306/shop
+    read_only: false
+  oracle_main:
+    kind: oracle_poll
+    url: oracle://system:qa-oracle-Local-7731@127.0.0.1:1521/FREEPDB1
+    read_only: false
+  nats_main:
+    kind: nats
+    url: nats://127.0.0.1:4222
+  rabbit_main:
+    kind: rabbit
+    url: amqp://qa:qa-rabbit-Local-7731@127.0.0.1:5672/
+    read_only: false
+  docker_local:
+    kind: docker
+    url: unix:///var/run/docker.sock
+    read_only: false
+  pg_cdc:
+    kind: cdc
+    url: localhost:19092
+    options:
+      topic_prefix: cdc
+      format: debezium
+      trace_column: trace_id
+  ora_cdc:
+    kind: cdc
+    url: localhost:19092
+    options:
+      topic_prefix: cdc
+      format: debezium
+      trace_column: TRACE_ID
+allow_chaos: true
+security:
+  users:
+    a:
+      login:
+        call: POST /auth/login
+        body: {username: alice}
+        extract: $.access_token
+    b:
+      login:
+        call: POST /auth/login
+        body: {username: bob}
+        extract: $.access_token
+  auth_header: "Authorization: Bearer {token}"
+  idor_resources:
+    - create: POST /orders
+      body: {event_id: 42, qty: 1}
+      id_path: $.id
+      read: GET /orders/{id}
+  mass_assignment_fields: [role, is_admin, price]
