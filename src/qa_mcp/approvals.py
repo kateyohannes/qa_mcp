@@ -5,9 +5,11 @@ that code in a terminal. The approval then works once, for one action and target
 """
 
 import asyncio
+import os
 import secrets
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -60,9 +62,9 @@ def request_sync(action: str, target: str, approval_id: str | None = None) -> di
     }
 
 
-def approve_sync(approval_id: str, code: str, approved_by: str) -> None:
+def approve_sync(approval_id: str, code: str, approved_by: str, store: Path | None = None) -> None:
     now = datetime.now(UTC).isoformat()
-    with _connect() as conn:
+    with _connect(store) as conn:
         row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
         if row is None:
             raise PermissionError("unknown approval")
@@ -86,12 +88,38 @@ def lookup_sync(approval_id: str) -> dict[str, str] | None:
     return {key: str(row[key]) for key in row.keys()}
 
 
-def pending_sync() -> list[dict[str, str]]:
-    with _connect() as conn:
-        rows = conn.execute(
-            "SELECT * FROM approvals WHERE status = 'pending' ORDER BY created_at"
-        ).fetchall()
-    return [{key: str(row[key]) for key in row.keys()} for row in rows]
+def stores() -> list[Path]:
+    """Where the CLI looks for approvals: this process's store, then other projects' stores."""
+    if os.environ.get("QA_MCP_DB"):
+        return [_db_path()]
+    from qa_mcp.paths import report_stores
+
+    return report_stores()
+
+
+def find_sync(approval_id: str | None = None) -> list[tuple[Path, dict[str, str]]]:
+    """(store, approval) across every store: one id, or all unexpired pending ones. Read-only."""
+    found: list[tuple[Path, dict[str, str]]] = []
+    for store in stores():
+        if not store.is_file():
+            continue
+        try:
+            with closing(sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)) as conn:
+                conn.row_factory = sqlite3.Row
+                if approval_id:
+                    rows = conn.execute(
+                        "SELECT * FROM approvals WHERE id = ?", (approval_id,)
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM approvals WHERE status = 'pending' AND expires_at > ? "
+                        "ORDER BY created_at",
+                        (datetime.now(UTC).isoformat(),),
+                    ).fetchall()
+        except sqlite3.OperationalError:  # no approvals table: nothing was ever requested there
+            continue
+        found.extend((store, {key: str(row[key]) for key in row.keys()}) for row in rows)
+    return found
 
 
 def consume_sync(action: str, target: str, approval_id: str | None = None) -> str | None:
@@ -179,8 +207,8 @@ async def _elicit(ctx: Any, pending: dict[str, Any]) -> str | dict[str, Any] | N
         return None
 
 
-def _connect() -> sqlite3.Connection:
-    path = _db_path()
+def _connect(store: Path | None = None) -> sqlite3.Connection:
+    path = store or _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row

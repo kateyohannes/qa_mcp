@@ -31,36 +31,41 @@ def run(
 @app.command()
 def pending() -> None:
     """Print pending approval codes. Requires a terminal. Not an MCP tool."""
-    from qa_mcp.approvals import pending_sync
+    from qa_mcp.approvals import find_sync, stores
 
     if not sys.stdin.isatty():
         typer.echo("pending requires a terminal", err=True)
         raise typer.Exit(2)
-    rows = pending_sync()
+    rows = find_sync()
     if not rows:
-        typer.echo("no pending approvals")
+        typer.echo("no pending approvals in:")
+        for store in stores():
+            typer.echo(f"  {store}")
+        typer.echo("Expecting one? Run this in the project's folder (approvals last 15 minutes).")
         return
-    for row in rows:
+    for store, row in rows:
         typer.echo(f"{row['id']} {row['action']} {row['target']} code={row['code']}")
+        typer.echo(f"  store: {store}")
 
 
 @app.command()
 def approve(approval_id: str) -> None:
     """Confirm one approval by typing its code. Requires a terminal."""
-    from qa_mcp.approvals import approve_sync, lookup_sync
+    from qa_mcp.approvals import approve_sync, find_sync
 
     if not sys.stdin.isatty():
         typer.echo("approve requires a terminal", err=True)
         raise typer.Exit(2)
-    row = lookup_sync(approval_id)
-    if row is None:
-        typer.echo("unknown approval", err=True)
+    found = find_sync(approval_id)
+    if not found:
+        typer.echo("unknown approval (try again in the project's folder)", err=True)
         raise typer.Exit(2)
+    store, row = found[0]
     typer.echo(f"action: {row['action']}")
     typer.echo(f"target: {row['target']}")
     code = input("approval code: ")
     try:
-        approve_sync(approval_id, code, getpass.getuser())
+        approve_sync(approval_id, code, getpass.getuser(), store)
     except PermissionError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(2) from exc

@@ -25,14 +25,14 @@ steps:
     service: edunex
     body:
       login: almaz
-      password: mrgj-nkfh-742j
+      password: "{{ secret('edunex_first_password') }}"
     expect:
       status: 200
   - name: short_password
     call: PUT /api/v1/me/password
     service: edunex
     body:
-      current: mrgj-nkfh-742j
+      current: "{{ secret('edunex_first_password') }}"
       new: short
     expect:
       status: 422
@@ -40,8 +40,8 @@ steps:
     call: PUT /api/v1/me/password
     service: edunex
     body:
-      current: mrgj-nkfh-742j
-      new: "Hillside-QA-2026!"
+      current: "{{ secret('edunex_first_password') }}"
+      new: "{{ secret('edunex_admin_password') }}"
     expect:
       status: 200
   - name: invalid_branch

@@ -2,6 +2,9 @@
 name: platform
 base_urls:
   edunex: http://127.0.0.1:8081
+# Values live in the git-ignored .env at the repository root.
+secrets:
+  edunex_first_password: file:.env#EDUNEX_FIRST_PASSWORD
 connections:
   pg_platform:
     kind: postgres

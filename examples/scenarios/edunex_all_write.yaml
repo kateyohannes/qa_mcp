@@ -7,7 +7,7 @@ steps:
     service: edunex
     body:
       login: almaz
-      password: "Hillside-QA-2026!"
+      password: "{{ secret('edunex_admin_password') }}"
     expect:
       status: 200
   - name: change-assessment

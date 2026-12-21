@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS trace_id TEXT;
 ALTER TABLE seats ADD COLUMN IF NOT EXISTS trace_id TEXT;
+-- Logical decoding sends only the primary key of the old row by default; `delta` needs it all.
+ALTER TABLE seats REPLICA IDENTITY FULL;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS trace_id TEXT;
 CREATE TABLE IF NOT EXISTS notifications (
   id BIGSERIAL PRIMARY KEY,

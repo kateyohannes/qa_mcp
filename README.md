@@ -175,7 +175,9 @@ test fixture or dedicated test sink, never codes scraped from application logs.
   or `platform/sql/002_evidence.sql`). Do not delete existing volumes to upgrade.
 - HTTP defaults to 2xx. Specify negative statuses explicitly. `observe_only: true` never passes.
   `count` means exactly that many changes during the observation window; use `delta: {available: -2}`
-  for a signed field change. `{{ run_key }}` is a fresh scenario identifier unless supplied in vars.
+  for a signed field change. On Postgres (slot or Debezium) `delta`, and a DELETE `match` on a non-key
+  column, need `ALTER TABLE <table> REPLICA IDENTITY FULL`; without it the check is reported as not
+  verified, never as a failure or a pass. `{{ run_key }}` is a fresh scenario identifier unless supplied in vars.
 - Set `strict_evidence: true` in the environment for release tests. Require explicit HTTP status,
   database evidence for successful writes and an independent SQL `probe` for the final state of
   mutations. For declared event workflows also supply a consumer check and separate SQL probes
@@ -189,7 +191,7 @@ test fixture or dedicated test sink, never codes scraped from application logs.
 
 ## Using with Claude Code
 
-Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
+Approvals: `qa-mcp-cli pending` prints the code on a terminal, then `qa-mcp-cli approve <id>` confirms it. Both look in every project's store under this qa-mcp home; for a server using a project's own `.qa-mcp/`, run them in that project's folder. Deny `Bash(qa-mcp-cli approve:*)` and `Bash(qa-mcp-cli pending:*)` in Claude Code so the agent cannot approve itself.
 
 ```bash
 claude mcp add qa-mcp \

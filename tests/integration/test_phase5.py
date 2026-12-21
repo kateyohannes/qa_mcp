@@ -111,7 +111,11 @@ def _release_payment(container: str) -> None:
             continue
         pid = line.split(maxsplit=1)[0]
         subprocess.run(["kill", pid], check=False)
-    subprocess.run(["docker", "update", "--cpus", "8", container], cwd=ROOT, check=True)
+    # Docker refuses more CPUs than the machine has (GitHub runners have 4).
+    cpus = subprocess.run(
+        ["docker", "info", "--format", "{{.NCPU}}"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    subprocess.run(["docker", "update", "--cpus", cpus, container], cwd=ROOT, check=True)
 
 
 async def _drain_payment() -> None:

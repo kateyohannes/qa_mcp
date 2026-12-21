@@ -38,3 +38,14 @@ def test_list_and_describe_are_bounded() -> None:
     described = describe_endpoint("shop", "GET", "/orders/{id}")
     assert described["operation_id"] == "getOrder"
     assert "params" in described
+
+
+def test_bound_spec_treats_localhost_and_loopback_as_one_host() -> None:
+    from qa_mcp.spec.openapi import _under
+
+    assert _under("http://127.0.0.1:8001/openapi.json", "http://localhost:8001")
+    assert _under("http://localhost:8001/api/openapi.json", "http://localhost:8001/api/")
+    assert not _under("http://127.0.0.1:8002/openapi.json", "http://localhost:8001")
+    assert not _under("https://localhost:8001/openapi.json", "http://localhost:8001")
+    assert not _under("http://localhost:8001/apiv2/openapi.json", "http://localhost:8001/api")
+    assert not _under("http://evil.test:8001/openapi.json", "http://localhost:8001")

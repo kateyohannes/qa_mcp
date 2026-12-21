@@ -6,7 +6,7 @@ import pytest
 
 from qa_mcp.config.models import Environment, Step
 from qa_mcp.runner.evidence import grade
-from qa_mcp.runner.models import RedactedRequest, StepResult
+from qa_mcp.runner.models import EffectReport, RedactedRequest, StepResult
 from qa_mcp.runner.side_effects import Armed, collect_side_effects, evaluate
 from qa_mcp.runner.step import execute_step
 from qa_mcp.secrets.resolver import SecretResolver
@@ -173,3 +173,50 @@ def test_kafka_group_offsets_do_not_bleed() -> None:
     )
     reports = evaluate(step, [event], "t", {}, str, {}, by_group={"a": {("created", 0): 5}})
     assert reports[0].met and not reports[2].met
+
+
+def _change(op: str, before: dict[str, object], after: dict[str, object] | None) -> ChangeEvent:
+    return ChangeEvent(
+        source="pg",
+        kind="db",
+        entity="public.seats",
+        op=op,
+        before=before,
+        after=after,
+        ts=datetime.now(UTC),
+        trace_id="t1",
+    )
+
+
+def _db_report(expect: dict[str, object], event: ChangeEvent) -> EffectReport:
+    from qa_mcp.config.models import DbExpect
+    from qa_mcp.runner.side_effects import _db
+
+    spec = DbExpect.model_validate({"source": "pg", "table": "seats", **expect})
+    return _db(spec, [event], "t1", {}, lambda alias: alias)
+
+
+def test_delta_without_an_old_value_is_unverified_not_failed() -> None:
+    after: dict[str, object] = {"event_id": 42, "available": 98}
+    expect: dict[str, object] = {"op": "UPDATE", "delta": {"available": -2}}
+    pk_only = _db_report(expect, _change("UPDATE", {"event_id": 42}, after))
+    assert not pk_only.met and "REPLICA IDENTITY FULL" in pk_only.unavailable
+    full = _change("UPDATE", {"event_id": 42, "available": 100}, after)
+    assert _db_report(expect, full).met
+    wrong = _db_report({"op": "UPDATE", "delta": {"available": -3}}, full)
+    assert not wrong.met and not wrong.unavailable
+    typo = _db_report({"op": "UPDATE", "delta": {"availble": -2}}, full)
+    assert not typo.met and not typo.unavailable
+    count = _db_report({**expect, "count": 5}, _change("UPDATE", {"event_id": 42}, after))
+    assert not count.met and not count.unavailable
+
+
+def test_absent_delete_is_unverified_when_the_old_row_is_only_a_key() -> None:
+    expect: dict[str, object] = {"op": "DELETE", "count": 0, "match": {"status": "paid"}}
+    hidden = _db_report(expect, _change("DELETE", {"event_id": 42}, None))
+    assert not hidden.met and "status" in hidden.unavailable
+    other = _db_report(
+        {**expect, "match": {"event_id": 7, "status": "paid"}},
+        _change("DELETE", {"event_id": 42}, None),
+    )
+    assert other.met  # the key we do have rules this row out
