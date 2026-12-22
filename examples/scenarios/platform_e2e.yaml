@@ -29,7 +29,7 @@ steps:
   - name: sign_in
     call: POST /api/v1/session
     service: edunex
-    body: { login: almaz, password: mrgj-nkfh-742j }
+    body: { login: almaz, password: "{{ secret('edunex_first_password') }}" }
     expect:
       status: 200
       db:
@@ -40,7 +40,7 @@ steps:
   - name: short_password
     call: PUT /api/v1/me/password
     service: edunex
-    body: { current: mrgj-nkfh-742j, new: short }
+    body: { current: "{{ secret('edunex_first_password') }}", new: short }
     expect:
       status: 422
       db:

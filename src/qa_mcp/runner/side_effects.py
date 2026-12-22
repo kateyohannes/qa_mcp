@@ -464,7 +464,45 @@ def _db(
     ):
         report.met = False
         report.unavailable = "matching untraced changes prevent reliable attribution"
+    missing = _missing_old_values(expect, pool, matched, rendered)
+    if missing:
+        report.met = False
+        report.unavailable = (
+            f"the change stream has no old value for {', '.join(missing)}; "
+            f"on Postgres run ALTER TABLE {expect.table} REPLICA IDENTITY FULL"
+        )
     return report
+
+
+def _missing_old_values(
+    expect: DbExpect, pool: list[ChangeEvent], matched: list[ChangeEvent], rendered: object
+) -> list[str]:
+    """Columns this check needs from the old row that the source did not send.
+
+    Postgres logical decoding (wal2json, Debezium) sends only the primary key of the old row
+    unless the table has REPLICA IDENTITY FULL. Without the value, a `delta` or a DELETE
+    `match` is neither met nor broken: it can't be verified."""
+    if expect.op == "UPDATE" and expect.delta:
+        if expect.count is not None and len(matched) != expect.count:
+            return []  # already a demonstrated mismatch
+        return sorted(
+            {
+                key
+                for event in matched
+                for key in expect.delta
+                if key in (event.after or {}) and key not in (event.before or {})
+            }
+        )
+    if expect.op == "DELETE" and isinstance(rendered, dict) and not matched:
+        found: set[str] = set()
+        for event in pool:
+            row = event.before or {}
+            absent = {str(key) for key in rendered if str(key) not in row}
+            known = {key: value for key, value in rendered.items() if str(key) in row}
+            if absent and _fields(event, known):  # the columns we do have don't rule it out
+                found |= absent
+        return sorted(found)
+    return []
 
 
 def _kafka(

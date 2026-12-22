@@ -1,6 +1,11 @@
 name: edunex
 base_urls:
   edunex: http://127.0.0.1:8080
+# Values live in the git-ignored .env at the repository root.
+secrets:
+  edunex_admin_password: file:.env#EDUNEX_ADMIN_PASSWORD
+  edunex_first_password: file:.env#EDUNEX_FIRST_PASSWORD
+  edunex_seed_password: file:.env#EDUNEX_SEED_PASSWORD
 connections:
   pg_edunex:
     kind: postgres

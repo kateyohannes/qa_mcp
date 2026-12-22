@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — safety and evidence fixes (2026-12-22)
+
+- **Production guard covers HTTP probes.** A scenario of `GET` steps with a `DELETE`/`POST` probe counted as
+  read-only and was allowed on production with `allow_production_reads`. Only `GET`/`HEAD` probes are reads now;
+  a `POST` search probe is refused on production.
+- **Missing old row values are "not verified".** Postgres logical decoding sends only the primary key of the old
+  row unless the table has `REPLICA IDENTITY FULL`, so a correct `delta` was reported as a failure and "no such
+  DELETE" (`count: 0` with a non-key `match`) could pass wrongly. Both now name the columns and the SQL to run.
+  The testbed sets it on `seats`; this was the nightly integration failure.
+- **Approvals are found from any terminal.** With `QA_MCP_CONFIG_ROOTS` the server's store is per project, and
+  `qa-mcp-cli pending`/`approve` looked in another one. They now search every project store under the qa-mcp home.
+- **Fix:** a spec loaded from `127.0.0.1` was "not loaded" for an environment using `localhost` (and vice versa).
+- Example scenarios read logins from the git-ignored `.env` through `secrets:` instead of literals.
+
 ## Unreleased — gap fixes after the first full integration run
 
 - **Hard-coded values that broke real projects** (all configurable now, defaults unchanged):

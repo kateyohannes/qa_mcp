@@ -113,3 +113,28 @@ def test_cli_refuses_a_production_write_suite(
     )
     assert result.exit_code == 2
     runs._engine = None
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("GET", Action.READ_REQUESTS),
+        ("head", Action.READ_REQUESTS),
+        ("DELETE", Action.WRITE_REQUESTS),
+        ("POST", Action.WRITE_REQUESTS),
+    ],
+)
+def test_http_probe_methods_decide_the_action_too(method: str, expected: Action) -> None:
+    step = {
+        "name": "ping",
+        "call": "GET /health",
+        "expect": {
+            "probe": [{"name": "p", "connection": "es", "http": {"method": method, "path": "/x"}}]
+        },
+    }
+    in_steps = Scenario.model_validate({"scenario": "s", "steps": [step]})
+    in_teardown = Scenario.model_validate(
+        {"scenario": "s", "steps": [{"name": "a", "call": "GET /a"}], "teardown": [step]}
+    )
+    assert scenario_action(in_steps) is expected
+    assert scenario_action(in_teardown) is expected

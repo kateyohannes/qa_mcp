@@ -58,11 +58,24 @@ def require(environment: Environment, action: Action) -> None:
 
 
 def scenario_action(scenario: Scenario) -> Action:
-    """READ when every step and teardown is GET. Anything else writes."""
+    """READ when every step, teardown and HTTP probe only reads. Anything else writes."""
     steps = [*scenario.steps, *scenario.teardown]
-    if scenario.chaos is None and steps and all(_method(step) == "GET" for step in steps):
+    if (
+        scenario.chaos is None
+        and steps
+        and all(_method(step) == "GET" and _probes_read(step) for step in steps)
+    ):
         return Action.READ_REQUESTS
     return Action.WRITE_REQUESTS
+
+
+def _probes_read(step: Step) -> bool:
+    """HTTP probes send real requests too. POST searches count as writes: a method is all we
+    can judge by. SQL probes run in read-only transactions."""
+    return all(
+        probe.http is None or probe.http.method.upper() in {"GET", "HEAD"}
+        for probe in step.expect.probe
+    )
 
 
 def _method(step: Step) -> str:

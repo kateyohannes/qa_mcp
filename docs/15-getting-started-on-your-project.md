@@ -146,7 +146,7 @@ Then ask Claude: *"check_secrets for local"* (every reference resolves) and *"re
 
 | Kind | qa-mcp sees | The system must have |
 |---|---|---|
-| `postgres` | row INSERT/UPDATE/DELETE | Use a dedicated, operator-provisioned `wal2json` slot (`options.slot`) or `cdc`. The reader acknowledges transactions, so never share a slot with another consumer. Legacy `read_only: false` only reads existing `qa_audit` tables and requires pre-installed capture. No mode installs or removes triggers, drops slots or disconnects other clients. Switching back to read-only disarms cached audit reads; existing database objects remain the operator's responsibility. |
+| `postgres` | row INSERT/UPDATE/DELETE | Use a dedicated, operator-provisioned `wal2json` slot (`options.slot`) or `cdc`. The reader acknowledges transactions, so never share a slot with another consumer. Legacy `read_only: false` only reads existing `qa_audit` tables and requires pre-installed capture. `delta`, and a DELETE `match` on a non-key column, need `ALTER TABLE <table> REPLICA IDENTITY FULL` (it adds WAL volume; the table owner decides). No mode installs or removes triggers, drops slots or disconnects other clients. Switching back to read-only disarms cached audit reads; existing database objects remain the operator's responsibility. |
 | `cdc` | rows from Debezium topics | a Debezium connector (Postgres `pgoutput`, Oracle LogMiner); `options.topic_prefix`, `trace_column`; for bare table names `default_schema` (MySQL: the database, Oracle: the owner) and `table_case: upper` for Oracle |
 | `mongo` | change streams | a replica set (even single-node `--replSet rs0`) |
 | `mysql` | binlog rows | `binlog_format=ROW`, a user with replication rights |

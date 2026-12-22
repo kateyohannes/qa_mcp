@@ -112,3 +112,31 @@ def test_patch_approval_does_not_apply_a_different_patch(tmp_path: Path) -> None
     assert "code" not in waiting
     saved = subprocess_map.read_text(encoding="utf-8")
     assert "order.created" in saved
+
+
+def test_a_plain_terminal_finds_another_projects_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The server is registered with QA_MCP_CONFIG_ROOTS, so its store is per project. The person
+    # approving has a terminal without that variable.
+    from qa_mcp.approvals import find_sync
+
+    project = tmp_path / "shop" / "qa"
+    project.mkdir(parents=True)
+    home = tmp_path / "home"
+    monkeypatch.delenv("QA_MCP_REPORTS")
+    monkeypatch.setenv("QA_MCP_HOME", str(home))
+    monkeypatch.setattr("qa_mcp.paths._install_home", lambda: home)
+    monkeypatch.setenv("QA_MCP_CONFIG_ROOTS", str(project))
+    asked = request_sync("set_baseline", "run-1")
+
+    monkeypatch.delenv("QA_MCP_CONFIG_ROOTS")
+    [(store, row)] = find_sync()
+    assert "projects" in store.parts
+    assert row["code"] == asked["code"]
+    assert find_sync("0" * 32) == []
+    approve_sync(str(asked["approval_id"]), row["code"], "sam", store)
+    assert find_sync() == []
+
+    monkeypatch.setenv("QA_MCP_CONFIG_ROOTS", str(project))
+    assert consume_sync("set_baseline", "run-1") == "sam"

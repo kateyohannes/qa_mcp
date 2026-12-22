@@ -103,11 +103,32 @@ def project_root() -> Path:
         and not local.is_symlink()
     ):
         return local
+    return _install_home()
+
+
+def _install_home() -> Path:
+    checkout = Path(__file__).resolve().parents[2]
     if (checkout / "pyproject.toml").is_file() and (checkout / "src" / "qa_mcp").is_dir():
         return checkout
     home = Path.home() / ".qa-mcp"
     home.mkdir(parents=True, exist_ok=True)
     return home
+
+
+def report_stores() -> list[Path]:
+    """Every default SQLite store on this machine a server may use, this process's first.
+
+    A server registered with QA_MCP_CONFIG_ROOTS keeps its store under reports/projects/<hash>,
+    which a terminal without that variable would not look in. An explicit QA_MCP_REPORTS names
+    the only store."""
+    current = reports_root() / "qa.db"
+    if os.environ.get("QA_MCP_REPORTS", "").strip():
+        return [current]
+    found = [current]
+    for home in (project_root(), _install_home()):
+        found.append(home / "reports" / "qa.db")
+        found.extend(sorted((home / "reports" / "projects").glob("*/qa.db")))
+    return list(dict.fromkeys(path for path in found if path == current or path.is_file()))
 
 
 def default_config_file(name: str) -> Path:
@@ -257,6 +278,10 @@ def allow_spec_source(source: str) -> None:
     allowed = [project_root(), *config_roots(), *sandbox_roots()]
     if not resolved.is_file() or not any(resolved.is_relative_to(root) for root in allowed):
         raise ValueError("spec file is outside the project")
+
+
+def same_host(left: str | None, right: str | None) -> bool:
+    return _host(left) == _host(right)
 
 
 def _host(hostname: str | None) -> str:

@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 import httpx
 import jsonref
@@ -360,7 +360,21 @@ def bound_spec(service: str, base_url: str, source: str | None = None) -> Loaded
         return None
     if source:
         return loaded if loaded.source == source else None
-    return loaded if loaded.source.startswith(base_url.rstrip("/") + "/") else None
+    return loaded if _under(loaded.source, base_url) else None
+
+
+def _under(source: str, base_url: str) -> bool:
+    """Same scheme, host and port, below the base path. localhost and 127.0.0.1 are one host
+    here, as they are in the spec-source allowlist."""
+    from qa_mcp.paths import same_host
+
+    given, base = urlsplit(source), urlsplit(base_url)
+    return (
+        given.scheme == base.scheme
+        and same_host(given.hostname, base.hostname)
+        and given.port == base.port
+        and given.path.startswith(base.path.rstrip("/") + "/")
+    )
 
 
 def ensure_loaded(service: str, base_url: str) -> LoadedSpec:
